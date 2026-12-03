@@ -2211,3 +2211,121 @@ button, input, select, textarea {
     border-top: 1px dashed rgba(148, 163, 184, 0.3) !important;
   }
 }
+
+/* ==========================================================================
+   TEMA NATALIZIO (Periodo di Natale)
+   ========================================================================== */
+:root {
+  --primary: #b91c1c;
+  --primary-hover: #991b1b;
+  --primary-light: #fee2e2;
+  --bg-page: #fdf8f6;
+}
+
+body {
+  background-color: var(--bg-page);
+  background-image:
+    radial-gradient(circle at 12% 8%, rgba(185, 28, 28, 0.05) 0%, transparent 32%),
+    radial-gradient(circle at 88% 15%, rgba(22, 101, 52, 0.06) 0%, transparent 35%),
+    radial-gradient(circle at 50% 90%, rgba(245, 158, 11, 0.05) 0%, transparent 40%);
+}
+
+.app-header {
+  background: linear-gradient(135deg, #7f1d1d 0%, #b91c1c 58%, #166534 100%) !important;
+  border-bottom: 3px solid rgba(251, 191, 36, 0.65);
+  box-shadow: 0 6px 18px rgba(127, 29, 29, 0.25);
+  position: relative;
+}
+
+.header-icon {
+  background: rgba(251, 191, 36, 0.22) !important;
+  border: 1px solid rgba(253, 224, 71, 0.45);
+  color: #fef08a;
+}
+
+.header-subtitle {
+  color: #fde68a !important;
+}
+
+.nav-tab.active {
+  background: linear-gradient(135deg, #166534 0%, #15803d 100%) !important;
+  color: #ffffff !important;
+  border-color: rgba(251, 191, 36, 0.5) !important;
+  box-shadow: 0 4px 12px rgba(22, 101, 52, 0.25) !important;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #b91c1c 0%, #991b1b 100%) !important;
+  border-color: #991b1b !important;
+}
+
+.btn-primary:hover {
+  background: linear-gradient(135deg, #991b1b 0%, #7f1d1d 100%) !important;
+}
+
+.ora-pill-btn.active,
+.cat-pill-btn.active {
+  background: linear-gradient(135deg, #166534 0%, #15803d 100%) !important;
+  border-color: #166534 !important;
+  color: #ffffff !important;
+}
+
+.register-banner,
+.parrocchia-banner,
+.catechista-banner {
+  background: linear-gradient(135deg, #991b1b 0%, #b91c1c 55%, #166534 100%) !important;
+  border: 1px solid rgba(251, 191, 36, 0.45) !important;
+}
+
+.app-footer {
+  border-top: 1px solid rgba(185, 28, 28, 0.15);
+}
+
+/* Fiocchi di neve leggeri e non invasivi */
+.christmas-snow-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9990;
+  overflow: hidden;
+}
+
+.christmas-snowflake {
+  position: absolute;
+  top: -24px;
+  color: rgba(185, 28, 28, 0.28);
+  text-shadow: 0 0 6px rgba(255, 255, 255, 0.9);
+  user-select: none;
+  animation: christmasSnowFall linear infinite;
+}
+
+.christmas-snowflake.gold {
+  color: rgba(217, 119, 6, 0.35);
+}
+
+.christmas-snowflake.green {
+  color: rgba(22, 101, 52, 0.26);
+}
+
+@keyframes christmasSnowFall {
+  0% {
+    transform: translateY(-20px) translateX(0) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.85;
+  }
+  90% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(105vh) translateX(24px) rotate(360deg);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .christmas-snow-overlay {
+    display: none;
+  }
+}

@@ -132,8 +132,35 @@ function renderAppFooter() {
   const footer = document.createElement('footer');
   footer.id = 'appVersionFooter';
   footer.className = 'app-footer';
-  footer.innerHTML = `Registro Presenze Oratorio &amp; Catechismo &bull; Versione <strong>${escapeHtml(v.label)}</strong>`;
+  footer.innerHTML = `🎄 Buon Natale! &bull; Registro Presenze Oratorio &amp; Catechismo &bull; Versione <strong>${escapeHtml(v.label)}</strong>`;
   document.body.appendChild(footer);
+}
+
+function initChristmasTheme() {
+  if (document.getElementById('christmasSnowOverlay')) return;
+  const overlay = document.createElement('div');
+  overlay.id = 'christmasSnowOverlay';
+  overlay.className = 'christmas-snow-overlay';
+  overlay.setAttribute('aria-hidden', 'true');
+
+  const flakes = ['❄', '✦', '❄', '❅', '❄', '✦', '❄', '❅', '❄', '✦', '❄', '❅'];
+  const colors = ['', 'gold', 'green', ''];
+  flakes.forEach((char, idx) => {
+    const span = document.createElement('span');
+    span.className = `christmas-snowflake ${colors[idx % colors.length]}`.trim();
+    span.textContent = char;
+    const left = Math.round(((idx + 0.5) / flakes.length) * 100);
+    const duration = 11 + (idx % 5) * 2.5;
+    const delay = -(idx * 1.4);
+    const size = 11 + (idx % 4) * 3;
+    span.style.left = `${left}%`;
+    span.style.animationDuration = `${duration}s`;
+    span.style.animationDelay = `${delay}s`;
+    span.style.fontSize = `${size}px`;
+    overlay.appendChild(span);
+  });
+
+  document.body.appendChild(overlay);
 }
 
 // 4. GESTIONE DATA CONDIVISA
@@ -176,6 +203,131 @@ function initHeaderDateControls() {
       }
     });
   }
+
+  initAdminGiornateControl();
+}
+
+// 4b. GESTIONE GIORNATE ABILITATE (SOLO ADMIN)
+function initAdminGiornateControl() {
+  if (typeof isAdmin !== 'function' || !isAdmin()) return;
+  const headerControls = document.querySelector('.header-controls');
+  if (!headerControls || document.getElementById('btnAdminGiornate')) return;
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'btnAdminGiornate';
+  btn.className = 'date-btn';
+  btn.title = 'Abilita o gestisci giornate extra per Animatori e Catechiste';
+  btn.innerHTML = '<i class="fa-solid fa-calendar-check"></i> <span>Giornate</span>';
+  btn.addEventListener('click', openAdminGiornateModal);
+
+  const dateWrapper = headerControls.querySelector('.date-picker-wrapper');
+  if (dateWrapper && dateWrapper.nextSibling) {
+    headerControls.insertBefore(btn, dateWrapper.nextSibling);
+  } else {
+    headerControls.appendChild(btn);
+  }
+}
+
+function openAdminGiornateModal() {
+  if (typeof isAdmin !== 'function' || !isAdmin()) return;
+  let modal = document.getElementById('adminGiornateModal');
+  if (modal) modal.remove();
+
+  const currentDate = getCurrentDate();
+  const extra = typeof getExtraAllowedDates === 'function'
+    ? getExtraAllowedDates()
+    : { oratorio: [], animatoriOnly: [], catechismo: [] };
+
+  const inDefaultOratorio = typeof ORATORIO_ALLOWED_DATES !== 'undefined' && ORATORIO_ALLOWED_DATES.has(currentDate);
+  const inDefaultAnimOnly = typeof ANIMATORI_ONLY_ALLOWED_DATES !== 'undefined' && ANIMATORI_ONLY_ALLOWED_DATES.has(currentDate);
+  const inDefaultCat = typeof CATECHISMO_ALLOWED_DATES !== 'undefined' && CATECHISMO_ALLOWED_DATES.has(currentDate);
+
+  const isExtraOratorio = extra.oratorio.includes(currentDate);
+  const isExtraAnimOnly = extra.animatoriOnly.includes(currentDate);
+  const isExtraCat = extra.catechismo.includes(currentDate);
+
+  modal = document.createElement('div');
+  modal.id = 'adminGiornateModal';
+  modal.className = 'modal-overlay open';
+  modal.innerHTML = `
+    <div class="modal-card" style="max-width: 500px;">
+      <div class="modal-header">
+        <h3 class="modal-title"><i class="fa-solid fa-calendar-check" style="color: var(--primary);"></i> Gestione Giornate (${escapeHtml(formatShortItalianDate(currentDate))})</h3>
+        <button type="button" class="modal-close" id="btnCloseGiornateModal"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body" style="padding: 18px 20px; display: flex; flex-direction: column; gap: 14px;">
+        <p style="font-size: 0.85rem; color: #475569;">
+          Abilita la data selezionata (<strong>${escapeHtml(currentDate)}</strong>) come giornata valida per l'inserimento presenze da parte di Animatori e Catechiste:
+        </p>
+
+        <label class="checkbox-label" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; cursor: pointer;">
+          <input type="checkbox" id="chkExtraOratorio" ${inDefaultOratorio || isExtraOratorio ? 'checked' : ''} ${inDefaultOratorio ? 'disabled' : ''}>
+          <div>
+            <div style="font-weight: 700; font-size: 0.9rem; color: #0f172a;">Giornata Oratorio (Tutti)</div>
+            <div style="font-size: 0.75rem; color: #64748b;">${inDefaultOratorio ? 'Già inclusa nel calendario fisso Oratorio' : 'Permette agli Animatori di segnare presenze a tutti'}</div>
+          </div>
+        </label>
+
+        <label class="checkbox-label" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; cursor: pointer;">
+          <input type="checkbox" id="chkExtraAnimOnly" ${inDefaultAnimOnly || isExtraAnimOnly ? 'checked' : ''} ${inDefaultAnimOnly ? 'disabled' : ''}>
+          <div>
+            <div style="font-weight: 700; font-size: 0.9rem; color: #0f172a;">Giornata Solo Animatori</div>
+            <div style="font-size: 0.75rem; color: #64748b;">${inDefaultAnimOnly ? 'Già inclusa nel calendario fisso Animatori' : 'Permette agli Animatori di segnare presenze solo agli Animatori'}</div>
+          </div>
+        </label>
+
+        <label class="checkbox-label" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; cursor: pointer;">
+          <input type="checkbox" id="chkExtraCatechismo" ${inDefaultCat || isExtraCat ? 'checked' : ''} ${inDefaultCat ? 'disabled' : ''}>
+          <div>
+            <div style="font-weight: 700; font-size: 0.9rem; color: #0f172a;">Giornata Catechismo</div>
+            <div style="font-size: 0.75rem; color: #64748b;">${inDefaultCat ? 'Già inclusa nel calendario fisso Catechismo' : 'Permette alle Catechiste di segnare presenze di Catechismo'}</div>
+          </div>
+        </label>
+
+        <div style="border-top: 1px solid #e2e8f0; padding-top: 12px;">
+          <div style="font-weight: 700; font-size: 0.82rem; color: #334155; margin-bottom: 6px;">Giornate extra aggiunte dall'Admin:</div>
+          <div id="extraDatesListSummary" style="font-size: 0.78rem; color: #64748b; max-height: 120px; overflow-y: auto;"></div>
+        </div>
+      </div>
+      <div class="modal-footer" style="padding: 12px 20px; display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid #e2e8f0;">
+        <button type="button" class="btn btn-primary" id="btnSaveGiornateModal"><i class="fa-solid fa-check"></i> Salva e Chiudi</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+
+  const summaryEl = document.getElementById('extraDatesListSummary');
+  const allExtras = [
+    ...extra.oratorio.map((d) => `${d} (Oratorio)`),
+    ...extra.animatoriOnly.map((d) => `${d} (Solo Animatori)`),
+    ...extra.catechismo.map((d) => `${d} (Catechismo)`),
+  ];
+  summaryEl.textContent = allExtras.length > 0 ? allExtras.join(' • ') : 'Nessuna giornata extra aggiunta.';
+
+  const closeModal = () => modal.remove();
+  document.getElementById('btnCloseGiornateModal').addEventListener('click', closeModal);
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) closeModal();
+  });
+
+  document.getElementById('btnSaveGiornateModal').addEventListener('click', () => {
+    if (!inDefaultOratorio) {
+      setExtraAllowedDate(currentDate, 'oratorio', document.getElementById('chkExtraOratorio').checked);
+    }
+    if (!inDefaultAnimOnly) {
+      setExtraAllowedDate(currentDate, 'animatoriOnly', document.getElementById('chkExtraAnimOnly').checked);
+    }
+    if (!inDefaultCat) {
+      setExtraAllowedDate(currentDate, 'catechismo', document.getElementById('chkExtraCatechismo').checked);
+    }
+    closeModal();
+    showToast('Impostazioni giornata aggiornate!');
+    if (typeof window.onDataUpdated === 'function') {
+      window.onDataUpdated();
+    }
+  });
 }
 
 function shiftDate(deltaDays) {
@@ -763,6 +915,7 @@ function escapeHtml(str) {
 // 8. INIZIALIZZAZIONE ALL'AVVIO
 document.addEventListener('DOMContentLoaded', async () => {
   initMobileSidebar();
+  initChristmasTheme();
   renderAppFooter();
 
   if (typeof window.whenAuthReady === 'function') {

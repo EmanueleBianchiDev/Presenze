@@ -280,7 +280,7 @@ function getPersonPhones(person) {
   return [];
 }
 
-// 6. GESTIONE DATA CONDIVISA
+// 6. GESTIONE DATA CONDIVISA (Sincronizzata sulla giornata odierna ad ogni accesso)
 function getTodayString() {
   const today = new Date();
   const yyyy = today.getFullYear();
@@ -290,11 +290,213 @@ function getTodayString() {
 }
 
 function getCurrentDate() {
-  return localStorage.getItem('registro_data_corrente') || getTodayString();
+  const today = getTodayString();
+  try {
+    localStorage.removeItem('registro_data_corrente');
+    const savedDay = sessionStorage.getItem('registro_data_corrente_day');
+    if (savedDay !== today) {
+      sessionStorage.removeItem('registro_data_corrente');
+      sessionStorage.setItem('registro_data_corrente_day', today);
+      return today;
+    }
+    return sessionStorage.getItem('registro_data_corrente') || today;
+  } catch (e) {
+    return today;
+  }
 }
 
 function setCurrentDate(dateStr) {
-  localStorage.setItem('registro_data_corrente', dateStr);
+  try {
+    localStorage.removeItem('registro_data_corrente');
+    sessionStorage.setItem('registro_data_corrente', dateStr);
+    sessionStorage.setItem('registro_data_corrente_day', getTodayString());
+  } catch (e) {}
+}
+
+// 6b. CALENDARIO GIORNATE ABILITATE PER PRESENZE (ANIMATORI & CATECHISTE)
+const ORATORIO_ALLOWED_DATES = new Set([
+  '2026-09-19', // Sabato 19 Settembre 2026
+  '2026-10-03', // Sabato 3 Ottobre 2026
+  '2026-10-17', // Sabato 17 Ottobre 2026
+  '2026-10-24', // Sabato 24 Ottobre 2026
+  '2026-10-25', // Domenica 25 Ottobre 2026
+  '2026-11-14', // Sabato 14 Novembre 2026
+  '2026-11-28', // Sabato 28 Novembre 2026
+  '2026-12-12', // Sabato 12 Dicembre 2026
+  '2026-12-19', // Sabato 19 Dicembre 2026
+  '2026-12-20', // Domenica 20 Dicembre 2026
+  '2027-01-16', // Sabato 16 Gennaio 2027
+  '2027-01-30', // Sabato 30 Gennaio 2027
+  '2027-02-13', // Sabato 13 Febbraio 2027
+  '2027-02-27', // Sabato 27 Febbraio 2027
+  '2027-03-13', // Sabato 13 Marzo 2027
+  '2027-03-14', // Domenica 14 Marzo 2027
+  '2027-03-15', // Lunedì 15 Marzo 2027
+  '2027-03-20', // Sabato 20 Marzo 2027
+  '2027-04-17', // Sabato 17 Aprile 2027
+  '2027-05-08', // Sabato 8 Maggio 2027
+  '2027-05-22', // Sabato 22 Maggio 2027
+  '2027-06-05', // Sabato 5 Giugno 2027
+]);
+
+const ANIMATORI_ONLY_ALLOWED_DATES = new Set([
+  '2026-10-15', // Giovedì 15 Ottobre 2026
+  '2026-10-20', // Martedì 20 Ottobre 2026
+  '2026-11-12', // Giovedì 12 Novembre 2026
+  '2026-11-20', // Venerdì 20 Novembre 2026
+  '2026-11-21', // Sabato 21 Novembre 2026
+  '2026-12-04', // Venerdì 4 Dicembre 2026
+  '2026-12-11', // Venerdì 11 Dicembre 2026
+  '2027-01-23', // Sabato 23 Gennaio 2027
+  '2027-02-04', // Giovedì 4 Febbraio 2027
+  '2027-02-10', // Mercoledì 10 Febbraio 2027
+  '2027-02-19', // Venerdì 19 Febbraio 2027
+  '2027-03-05', // Venerdì 5 Marzo 2027
+  '2027-03-11', // Giovedì 11 Marzo 2027
+  '2027-04-01', // Giovedì 1 Aprile 2027
+  '2027-04-10', // Sabato 10 Aprile 2027
+  '2027-04-22', // Giovedì 22 Aprile 2027
+]);
+
+const CATECHISMO_ALLOWED_DATES = new Set([
+  '2026-10-17', // Sabato 17 Ottobre 2026
+  '2026-10-24', // Sabato 24 Ottobre 2026
+  '2026-11-14', // Sabato 14 Novembre 2026
+  '2026-11-28', // Sabato 28 Novembre 2026
+  '2026-12-12', // Sabato 12 Dicembre 2026
+  '2026-12-19', // Sabato 19 Dicembre 2026
+  '2026-12-22', // Martedì 22 Dicembre 2026
+  '2027-01-16', // Sabato 16 Gennaio 2027
+  '2027-01-30', // Sabato 30 Gennaio 2027
+  '2027-02-13', // Sabato 13 Febbraio 2027
+  '2027-02-27', // Sabato 27 Febbraio 2027
+  '2027-03-13', // Sabato 13 Marzo 2027
+  '2027-03-20', // Sabato 20 Marzo 2027
+  '2027-03-25', // Giovedì 25 Marzo 2027
+  '2027-03-26', // Venerdì 26 Marzo 2027
+  '2027-03-27', // Sabato 27 Marzo 2027
+  '2027-03-28', // Domenica 28 Marzo 2027
+  '2027-04-03', // Sabato 3 Aprile 2027
+  '2027-04-17', // Sabato 17 Aprile 2027
+]);
+
+const EXTRA_GIORNATE_KEY = 'registro_extra_giornate_v1';
+const CONFIG_EXTRA_GIORNATE_ITEM_ID = '__EXTRA_GIORNATE__';
+
+function getExtraAllowedDates() {
+  const empty = { oratorio: [], animatoriOnly: [], catechismo: [] };
+  try {
+    const saved = localStorage.getItem(EXTRA_GIORNATE_KEY);
+    if (!saved) return empty;
+    const parsed = JSON.parse(saved);
+    return {
+      oratorio: Array.isArray(parsed.oratorio) ? parsed.oratorio : [],
+      animatoriOnly: Array.isArray(parsed.animatoriOnly) ? parsed.animatoriOnly : [],
+      catechismo: Array.isArray(parsed.catechismo) ? parsed.catechismo : [],
+    };
+  } catch (e) {
+    return empty;
+  }
+}
+
+function saveExtraAllowedDates(extraObj) {
+  const normalized = {
+    oratorio: Array.from(new Set(extraObj.oratorio || [])).sort(),
+    animatoriOnly: Array.from(new Set(extraObj.animatoriOnly || [])).sort(),
+    catechismo: Array.from(new Set(extraObj.catechismo || [])).sort(),
+  };
+  const jsonStr = JSON.stringify(normalized);
+  localStorage.setItem(EXTRA_GIORNATE_KEY, jsonStr);
+
+  const client = getSupabaseClient();
+  if (client) {
+    client.from('presenze').upsert(
+      {
+        data: CONFIG_ACTIVITIES_DATA_KEY,
+        iscritto_id: CONFIG_EXTRA_GIORNATE_ITEM_ID,
+        catechismo: false,
+        oratorio: false,
+        messa: false,
+        uscito: false,
+        ora_uscita: '',
+        note_giorno: jsonStr,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'data,iscritto_id' }
+    ).then(({ error }) => {
+      if (error) console.warn('Supabase upsert extra giornate error:', error.message);
+    });
+  }
+}
+
+function setExtraAllowedDate(dateStr, type, enabled) {
+  if (!dateStr || !['oratorio', 'animatoriOnly', 'catechismo'].includes(type)) return;
+  const extra = getExtraAllowedDates();
+  const list = extra[type] || [];
+  if (enabled) {
+    if (!list.includes(dateStr)) list.push(dateStr);
+  } else {
+    extra[type] = list.filter((d) => d !== dateStr);
+  }
+  saveExtraAllowedDates(extra);
+}
+
+function isPersonAnimatore(person) {
+  if (!person) return false;
+  if (person.anno === 'animatore') return true;
+  const ruolo = (person.ruolo || '').toLowerCase();
+  return ruolo.includes('animatore');
+}
+
+function getOratorioDateMode(dateStr) {
+  const extra = getExtraAllowedDates();
+  if (ORATORIO_ALLOWED_DATES.has(dateStr) || extra.oratorio.includes(dateStr)) {
+    return 'all';
+  }
+  if (ANIMATORI_ONLY_ALLOWED_DATES.has(dateStr) || extra.animatoriOnly.includes(dateStr)) {
+    return 'animatori_only';
+  }
+  return 'none';
+}
+
+function canAnimatoreMarkAttendance(dateStr, person) {
+  if (typeof isAdmin === 'function' && isAdmin()) {
+    return { allowed: true, mode: 'admin' };
+  }
+  const mode = getOratorioDateMode(dateStr);
+  if (mode === 'all') {
+    return { allowed: true, mode: 'all' };
+  }
+  if (mode === 'animatori_only') {
+    if (!person || isPersonAnimatore(person)) {
+      return { allowed: true, mode: 'animatori_only' };
+    }
+    return {
+      allowed: false,
+      mode: 'animatori_only',
+      reason: 'In questa giornata gli animatori possono segnare le presenze SOLO agli Animatori.',
+    };
+  }
+  return {
+    allowed: false,
+    mode: 'none',
+    reason: 'Giornata non abilitata per le presenze. Solo l\'Amministratore può abilitare questa data.',
+  };
+}
+
+function canCatechistaMarkAttendance(dateStr) {
+  if (typeof isAdmin === 'function' && isAdmin()) {
+    return { allowed: true, mode: 'admin' };
+  }
+  const extra = getExtraAllowedDates();
+  if (CATECHISMO_ALLOWED_DATES.has(dateStr) || extra.catechismo.includes(dateStr)) {
+    return { allowed: true, mode: 'catechismo' };
+  }
+  return {
+    allowed: false,
+    mode: 'none',
+    reason: 'Giornata non abilitata per le presenze di Catechismo. Solo l\'Amministratore può abilitare questa data.',
+  };
 }
 
 // 7. GESTIONE ISCRITTI
@@ -737,6 +939,27 @@ async function syncRemoteSupabase(dateStr, onSyncedCallback) {
         const parsedAct = JSON.parse(remoteActConfig.note_giorno);
         if (Array.isArray(parsedAct)) {
           localStorage.setItem(GLOBAL_ACTIVITIES_KEY, JSON.stringify(parsedAct));
+        }
+      } catch (e) {}
+    }
+
+    // Sincronizza le giornate extra abilitate dall'admin
+    const { data: remoteExtraDates, error: extraErr } = await client
+      .from('presenze')
+      .select('note_giorno')
+      .eq('data', CONFIG_ACTIVITIES_DATA_KEY)
+      .eq('iscritto_id', CONFIG_EXTRA_GIORNATE_ITEM_ID)
+      .maybeSingle();
+
+    if (!extraErr && remoteExtraDates && remoteExtraDates.note_giorno) {
+      try {
+        const parsedExtra = JSON.parse(remoteExtraDates.note_giorno);
+        if (parsedExtra && typeof parsedExtra === 'object') {
+          localStorage.setItem(EXTRA_GIORNATE_KEY, JSON.stringify({
+            oratorio: Array.isArray(parsedExtra.oratorio) ? parsedExtra.oratorio : [],
+            animatoriOnly: Array.isArray(parsedExtra.animatoriOnly) ? parsedExtra.animatoriOnly : [],
+            catechismo: Array.isArray(parsedExtra.catechismo) ? parsedExtra.catechismo : [],
+          }));
         }
       } catch (e) {}
     }

@@ -214,6 +214,11 @@
       }
 
       currentSession = buildAuthSession(data.session);
+      try {
+        sessionStorage.removeItem('registro_data_corrente');
+        sessionStorage.removeItem('registro_data_corrente_day');
+        localStorage.setItem('oratorio_last_activity_at', String(Date.now()));
+      } catch (e) {}
       return {
         ok: true,
         session: currentSession,
@@ -229,6 +234,9 @@
     currentSession = null;
     try {
       localStorage.removeItem(LEGACY_AUTH_STORAGE_KEY);
+      localStorage.removeItem('oratorio_last_activity_at');
+      sessionStorage.removeItem('registro_data_corrente');
+      sessionStorage.removeItem('registro_data_corrente_day');
       if (client) {
         await client.auth.signOut();
       }
@@ -425,6 +433,152 @@
   window.loginWithUsername = loginWithUsername;
   window.logoutUser = logoutUser;
 
+  // --------------------------------------------------------------------------
+  // TIMER INATTIVITÀ SESSIONE (30 minuti + conferma prima del logout)
+  // --------------------------------------------------------------------------
+  const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+  const IDLE_CONFIRM_SECONDS = 60;
+  const IDLE_ACTIVITY_KEY = 'oratorio_last_activity_at';
+
+  let idleMonitorInitialized = false;
+  let lastActivityWriteAt = 0;
+  let idleLastActivityAt = Date.now();
+  let idlePromptOpen = false;
+  let idleConfirmDeadline = 0;
+  let idleCountdownInterval = null;
+
+  function getLastActivityTimestamp() {
+    try {
+      const stored = parseInt(localStorage.getItem(IDLE_ACTIVITY_KEY) || '', 10);
+      if (Number.isFinite(stored) && stored > 0) {
+        return Math.max(stored, idleLastActivityAt);
+      }
+    } catch (e) {}
+    return idleLastActivityAt;
+  }
+
+  function recordUserActivity(force) {
+    if (idlePromptOpen) return;
+    const now = Date.now();
+    if (!force && now - lastActivityWriteAt < 3000) return;
+    idleLastActivityAt = now;
+    lastActivityWriteAt = now;
+    try {
+      localStorage.setItem(IDLE_ACTIVITY_KEY, String(now));
+    } catch (e) {}
+  }
+
+  function closeIdlePrompt() {
+    idlePromptOpen = false;
+    if (idleCountdownInterval) {
+      clearInterval(idleCountdownInterval);
+      idleCountdownInterval = null;
+    }
+    const modal = document.getElementById('idleTimeoutModal');
+    if (modal) modal.remove();
+  }
+
+  function showIdlePrompt() {
+    if (idlePromptOpen || !currentSession || getCurrentPageName() === 'login.html') return;
+    idlePromptOpen = true;
+    idleConfirmDeadline = Date.now() + IDLE_CONFIRM_SECONDS * 1000;
+
+    let modal = document.getElementById('idleTimeoutModal');
+    if (modal) modal.remove();
+
+    modal = document.createElement('div');
+    modal.id = 'idleTimeoutModal';
+    modal.className = 'modal-overlay open';
+    modal.style.zIndex = '9999';
+    modal.innerHTML = `
+      <div class="modal-card" style="max-width: 420px; text-align: center;">
+        <div class="modal-header" style="justify-content: center; gap: 10px;">
+          <h3 class="modal-title" style="display: flex; align-items: center; gap: 8px;">
+            <i class="fa-solid fa-hourglass-half" style="color: #d97706;"></i>
+            <span>Sessione in scadenza</span>
+          </h3>
+        </div>
+        <div class="modal-body" style="padding: 20px;">
+          <p style="font-size: 0.98rem; color: #334155; margin-bottom: 12px; font-weight: 600;">
+            Sei inattivo da 30 minuti.<br>Stai ancora utilizzando l'applicazione?
+          </p>
+          <p style="font-size: 0.85rem; color: #64748b; margin-bottom: 20px;">
+            Senza conferma verrai disconnesso tra <strong id="idleCountdownValue" style="color: #dc2626;">${IDLE_CONFIRM_SECONDS}</strong> secondi.
+          </p>
+          <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
+            <button type="button" id="btnIdleContinue" class="btn btn-primary" style="flex: 1; min-width: 150px;">
+              <i class="fa-solid fa-check"></i> Sì, continua
+            </button>
+            <button type="button" id="btnIdleLogout" class="btn btn-outline" style="color: #dc2626; border-color: #fecaca;">
+              <i class="fa-solid fa-right-from-bracket"></i> Esci ora
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    const btnContinue = document.getElementById('btnIdleContinue');
+    const btnLogout = document.getElementById('btnIdleLogout');
+    const countdownEl = document.getElementById('idleCountdownValue');
+
+    if (btnContinue) {
+      btnContinue.addEventListener('click', () => {
+        closeIdlePrompt();
+        recordUserActivity(true);
+      });
+    }
+    if (btnLogout) {
+      btnLogout.addEventListener('click', () => {
+        closeIdlePrompt();
+        logoutUser();
+      });
+    }
+
+    idleCountdownInterval = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((idleConfirmDeadline - Date.now()) / 1000));
+      if (countdownEl) countdownEl.textContent = String(remaining);
+      if (remaining <= 0) {
+        closeIdlePrompt();
+        logoutUser();
+      }
+    }, 500);
+  }
+
+  function checkIdleTimeout() {
+    if (!currentSession || getCurrentPageName() === 'login.html') return;
+    if (idlePromptOpen) {
+      if (Date.now() >= idleConfirmDeadline) {
+        closeIdlePrompt();
+        logoutUser();
+      }
+      return;
+    }
+    const elapsed = Date.now() - getLastActivityTimestamp();
+    if (elapsed >= IDLE_TIMEOUT_MS) {
+      showIdlePrompt();
+    }
+  }
+
+  function initIdleSessionTimer() {
+    if (idleMonitorInitialized || getCurrentPageName() === 'login.html') return;
+    idleMonitorInitialized = true;
+    recordUserActivity(true);
+
+    const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'click', 'pointerdown'];
+    events.forEach((evt) => {
+      window.addEventListener(evt, () => recordUserActivity(false), { passive: true });
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) checkIdleTimeout();
+    });
+    window.addEventListener('focus', checkIdleTimeout);
+    window.addEventListener('pageshow', checkIdleTimeout);
+
+    setInterval(checkIdleTimeout, 10000);
+  }
+
   // Nascondi subito il contenuto sulle pagine protette fino alla verifica della sessione
   if (getCurrentPageName() !== 'login.html') {
     document.documentElement.style.visibility = 'hidden';
@@ -435,6 +589,11 @@
   document.addEventListener('DOMContentLoaded', () => {
     if (currentSession) {
       applyAuthHeaderAndNav();
+      initIdleSessionTimer();
+    } else if (typeof window.whenAuthReady === 'function') {
+      window.whenAuthReady().then((session) => {
+        if (session) initIdleSessionTimer();
+      });
     }
   });
 })();

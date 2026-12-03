@@ -8,6 +8,52 @@
 let selectedOratorioClass = localStorage.getItem('oratorio_classe_selezionata') || 'tutti';
 let oratorioSearchQuery = '';
 
+function renderOratorioDatePermissionBanner(currentDate) {
+  let banner = document.getElementById('oratorioDatePermissionBanner');
+  const tableEl = document.getElementById('registerOratorioTable');
+  const container = tableEl ? tableEl.parentElement : document.querySelector('.main-container');
+  if (!container) return;
+
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'oratorioDatePermissionBanner';
+    container.insertBefore(banner, tableEl || container.firstChild);
+  }
+
+  const isAnim = typeof isAnimatore === 'function' && isAnimatore();
+  if (!isAnim || typeof getOratorioDateMode !== 'function') {
+    banner.style.display = 'none';
+    return;
+  }
+
+  const mode = getOratorioDateMode(currentDate);
+  if (mode === 'all') {
+    banner.style.display = 'none';
+    return;
+  }
+
+  banner.style.display = 'flex';
+  banner.style.alignItems = 'center';
+  banner.style.gap = '10px';
+  banner.style.padding = '12px 16px';
+  banner.style.borderRadius = '12px';
+  banner.style.marginBottom = '14px';
+  banner.style.fontSize = '0.88rem';
+  banner.style.fontWeight = '700';
+
+  if (mode === 'animatori_only') {
+    banner.style.background = '#fef3c7';
+    banner.style.border = '1px solid #fcd34d';
+    banner.style.color = '#92400e';
+    banner.innerHTML = '<i class="fa-solid fa-user-shield"></i> <span>Giornata riservata agli Animatori: oggi puoi segnare le presenze SOLO agli Animatori / Staff.</span>';
+  } else {
+    banner.style.background = '#fee2e2';
+    banner.style.border = '1px solid #fecaca';
+    banner.style.color = '#991b1b';
+    banner.innerHTML = '<i class="fa-solid fa-lock"></i> <span>Giornata non abilitata per le presenze. Solo l\'Amministratore può abilitare questa data.</span>';
+  }
+}
+
 function isMobileAnimatoreLockedToAllClasses() {
   const isMob = typeof window.isMobileView === 'function' ? window.isMobileView() : window.innerWidth <= 768;
   const isAnim = typeof isAnimatore === 'function' && isAnimatore();
@@ -38,6 +84,8 @@ function renderAppelloOratorio() {
   const subtitleEl = document.getElementById('oratorioAppelloSubtitle');
   if (titleEl) titleEl.textContent = `Appello Oratorio • ${classLabel}`;
   if (subtitleEl) subtitleEl.textContent = `Anno Pastorale 2026/2027 • Appello del ${formatItalianDate(currentDate)}`;
+
+  renderOratorioDatePermissionBanner(currentDate);
 
   // Statistiche
   const total = classKids.length;
@@ -169,6 +217,13 @@ function renderAppelloOratorio() {
     const canFullEdit = typeof canEditPeopleInfo === 'function' ? canEditPeopleInfo() : true;
     const canNotes = typeof canEditNotes === 'function' ? canEditNotes() : true;
     const lockPaMobile = isMobileAnimatoreLockedToAllClasses();
+    const datePerm = typeof canAnimatoreMarkAttendance === 'function'
+      ? canAnimatoreMarkAttendance(currentDate, k)
+      : { allowed: true };
+    const lockPa = lockPaMobile || !datePerm.allowed;
+    const lockPaReason = lockPaMobile
+      ? 'Su telefono segna i presenti da Tutte le Classi'
+      : (datePerm.reason || 'Giornata non abilitata');
 
     let uscitaCellHtml = '';
     if (isPresentInCortile) {
@@ -237,11 +292,11 @@ function renderAppelloOratorio() {
 
       <!-- Appello Oratorio P / A -->
       <td class="col-appello">
-        <div class="pa-group" ${lockPaMobile ? 'style="opacity: 0.55;" title="Su telefono segna i presenti da Tutte le Classi"' : ''}>
+        <div class="pa-group" ${lockPa ? `style="opacity: 0.5;" title="${escapeHtml(lockPaReason)}"` : ''}>
           <button
             type="button"
             class="btn-pa btn-p ${isPresentInCortile ? 'active' : ''}"
-            title="${lockPaMobile ? 'Su telefono segna i presenti solo da Tutte le Classi' : 'Presente in Oratorio (P)'}"
+            title="${lockPa ? escapeHtml(lockPaReason) : 'Presente in Oratorio (P)'}"
             onclick="setStudentOratorioPresence('${k.id}', true)"
           >
             P
@@ -249,7 +304,7 @@ function renderAppelloOratorio() {
           <button
             type="button"
             class="btn-pa btn-a ${!isPresentInCortile ? 'active' : ''}"
-            title="${lockPaMobile ? 'Su telefono segna i presenti solo da Tutte le Classi' : 'Assente dall\'Oratorio (A)'}"
+            title="${lockPa ? escapeHtml(lockPaReason) : 'Assente dall\'Oratorio (A)'}"
             onclick="setStudentOratorioPresence('${k.id}', false)"
           >
             A
@@ -400,6 +455,14 @@ window.setStudentOratorioPresence = function (personId, isPresent) {
     return;
   }
   const currentDate = getCurrentDate();
+  const person = getPeople().find((p) => p.id === personId);
+  if (typeof canAnimatoreMarkAttendance === 'function') {
+    const perm = canAnimatoreMarkAttendance(currentDate, person);
+    if (!perm.allowed) {
+      showToast(perm.reason);
+      return;
+    }
+  }
   const dayAtt = getDayAttendance(currentDate);
   const currentRecord = dayAtt[personId] || {
     catechismo: false,
@@ -433,6 +496,14 @@ window.toggleOratorioPresenceAttribute = function (personId, attr) {
     return;
   }
   const currentDate = getCurrentDate();
+  const person = getPeople().find((p) => p.id === personId);
+  if (typeof canAnimatoreMarkAttendance === 'function') {
+    const perm = canAnimatoreMarkAttendance(currentDate, person);
+    if (!perm.allowed) {
+      showToast(perm.reason);
+      return;
+    }
+  }
   const dayAtt = getDayAttendance(currentDate);
   const currentRecord = dayAtt[personId] || {
     catechismo: false,
@@ -458,6 +529,14 @@ window.toggleUscitaGenitore = function (personId) {
     return;
   }
   const currentDate = getCurrentDate();
+  const person = getPeople().find((p) => p.id === personId);
+  if (typeof canAnimatoreMarkAttendance === 'function') {
+    const perm = canAnimatoreMarkAttendance(currentDate, person);
+    if (!perm.allowed) {
+      showToast(perm.reason);
+      return;
+    }
+  }
   const dayAtt = getDayAttendance(currentDate);
   const currentRecord = dayAtt[personId] || {
     catechismo: false,
@@ -500,7 +579,19 @@ function markAllVisiblePresentOratorio() {
   const updates = [];
   let count = 0;
 
+  if (typeof canAnimatoreMarkAttendance === 'function') {
+    const dayPerm = canAnimatoreMarkAttendance(currentDate, null);
+    if (!dayPerm.allowed) {
+      showToast(dayPerm.reason);
+      return;
+    }
+  }
+
   visible.forEach((p) => {
+    if (typeof canAnimatoreMarkAttendance === 'function') {
+      const pPerm = canAnimatoreMarkAttendance(currentDate, p);
+      if (!pPerm.allowed) return;
+    }
     const att = dayAtt[p.id] || { catechismo: false, oratorio: false, messa: false, uscito: false, oraUscita: '' };
     if (!att.oratorio) {
       updates.push({

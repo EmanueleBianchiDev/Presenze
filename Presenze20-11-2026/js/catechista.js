@@ -78,6 +78,46 @@ function renderCatechista() {
 
     renderClassRegister(classObj, catechismoKids, dayAttendance, currentDate);
   }
+
+  renderCatechismoDatePermissionBanner(currentDate);
+}
+
+function renderCatechismoDatePermissionBanner(currentDate) {
+  let banner = document.getElementById('catechismoDatePermissionBanner');
+  const viewHome = document.getElementById('viewHomeAssenti');
+  const container = viewHome ? viewHome.parentElement : document.querySelector('.main-container');
+  if (!container) return;
+
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'catechismoDatePermissionBanner';
+    container.insertBefore(banner, viewHome || container.firstChild);
+  }
+
+  const isCat = typeof isCatechista === 'function' && isCatechista();
+  if (!isCat || typeof canCatechistaMarkAttendance !== 'function') {
+    banner.style.display = 'none';
+    return;
+  }
+
+  const perm = canCatechistaMarkAttendance(currentDate);
+  if (perm.allowed) {
+    banner.style.display = 'none';
+    return;
+  }
+
+  banner.style.display = 'flex';
+  banner.style.alignItems = 'center';
+  banner.style.gap = '10px';
+  banner.style.padding = '12px 16px';
+  banner.style.borderRadius = '12px';
+  banner.style.marginBottom = '14px';
+  banner.style.fontSize = '0.88rem';
+  banner.style.fontWeight = '700';
+  banner.style.background = '#fee2e2';
+  banner.style.border = '1px solid #fecaca';
+  banner.style.color = '#991b1b';
+  banner.innerHTML = `<i class="fa-solid fa-lock"></i> <span>${escapeHtml(perm.reason)}</span>`;
 }
 
 // 3. RENDERING DELLA HOME ASSENTI DEL GIORNO
@@ -599,6 +639,13 @@ function renderClassPills(allKids, currentDate) {
 // 7. TOGGLE PRESENZA P / A (Tutti presenti di default, se clicco A diventa assente!)
 window.setStudentCatechismoPresence = function (personId, isPresent) {
   const currentDate = getCurrentDate();
+  if (typeof canCatechistaMarkAttendance === 'function') {
+    const perm = canCatechistaMarkAttendance(currentDate);
+    if (!perm.allowed) {
+      showToast(perm.reason);
+      return;
+    }
+  }
   const dayAtt = getDayAttendance(currentDate);
   const currentRecord = dayAtt[personId] || {
     catechismo: true,
@@ -635,6 +682,13 @@ window.toggleCatechismoAttribute = function (personId, attr) {
     return;
   }
   const currentDate = getCurrentDate();
+  if (typeof canCatechistaMarkAttendance === 'function') {
+    const perm = canCatechistaMarkAttendance(currentDate);
+    if (!perm.allowed) {
+      showToast(perm.reason);
+      return;
+    }
+  }
   const dayAtt = getDayAttendance(currentDate);
   const currentRecord = dayAtt[personId] || {
     catechismo: true,
@@ -656,6 +710,13 @@ window.toggleCatechismoAttribute = function (personId, attr) {
 // 9. AZIONI RAPIDE CLASSE
 function markAllClassPresent() {
   const currentDate = getCurrentDate();
+  if (typeof canCatechistaMarkAttendance === 'function') {
+    const perm = canCatechistaMarkAttendance(currentDate);
+    if (!perm.allowed) {
+      showToast(perm.reason);
+      return;
+    }
+  }
   const people = getPeople();
   const classKids = people.filter((p) => isCatechismoStudent(p) && p.anno === currentSection);
   const updates = [];
@@ -682,6 +743,13 @@ function passClassToOratorio() {
     return;
   }
   const currentDate = getCurrentDate();
+  if (typeof canCatechistaMarkAttendance === 'function') {
+    const perm = canCatechistaMarkAttendance(currentDate);
+    if (!perm.allowed) {
+      showToast(perm.reason);
+      return;
+    }
+  }
   const people = getPeople();
   const classKids = people.filter((p) => isCatechismoStudent(p) && p.anno === currentSection);
   const updates = [];
