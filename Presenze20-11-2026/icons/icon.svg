@@ -1,33 +1,71 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
     <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#4f46e5"/>
-      <stop offset="100%" stop-color="#3730a3"/>
+      <stop offset="0%" stop-color="#7f1d1d"/>
+      <stop offset="55%" stop-color="#b91c1c"/>
+      <stop offset="100%" stop-color="#166534"/>
     </linearGradient>
-    <linearGradient id="crossGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#f59e0b"/>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fde047"/>
       <stop offset="100%" stop-color="#d97706"/>
     </linearGradient>
+    <linearGradient id="treeGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#22c55e"/>
+      <stop offset="100%" stop-color="#14532d"/>
+    </linearGradient>
   </defs>
+
   <!-- Background squircle -->
   <rect width="512" height="512" rx="128" fill="url(#bgGrad)"/>
-  
+  <rect x="10" y="10" width="492" height="492" rx="118" fill="none" stroke="#fbbf24" stroke-opacity="0.45" stroke-width="6"/>
+
+  <!-- Snowflakes in sky -->
+  <g fill="#ffffff" fill-opacity="0.75">
+    <circle cx="96" cy="112" r="7"/>
+    <circle cx="148" cy="78" r="5"/>
+    <circle cx="388" cy="88" r="7"/>
+    <circle cx="424" cy="136" r="5"/>
+    <circle cx="78" cy="184" r="4"/>
+    <circle cx="436" cy="200" r="4"/>
+  </g>
+
+  <!-- Christmas Star above church -->
+  <path d="M256 34 L264 56 L288 56 L269 70 L276 92 L256 79 L236 92 L243 70 L224 56 L248 56 Z" fill="url(#goldGrad)"/>
+
   <!-- Church building outline -->
-  <path d="M256 70 L340 160 L340 430 L172 430 L172 160 Z" fill="#ffffff" fill-opacity="0.95"/>
-  <path d="M256 40 L256 100 M236 60 L276 60" stroke="#f59e0b" stroke-width="16" stroke-linecap="round"/>
-  
-  <!-- Roof left & right wings -->
-  <path d="M172 230 L100 280 L100 430 L172 430 Z" fill="#ffffff" fill-opacity="0.85"/>
-  <path d="M340 230 L412 280 L412 430 L340 430 Z" fill="#ffffff" fill-opacity="0.85"/>
-  
-  <!-- Portal / Door -->
-  <path d="M226 430 L226 330 A30 30 0 0 1 286 330 L286 430 Z" fill="#4f46e5"/>
-  
-  <!-- Rose window -->
-  <circle cx="256" cy="200" r="28" fill="#f59e0b"/>
-  <circle cx="256" cy="200" r="14" fill="#ffffff"/>
-  
+  <path d="M256 96 L342 182 L342 436 L170 436 L170 182 Z" fill="#ffffff" fill-opacity="0.96"/>
+
+  <!-- Snowy roof caps -->
+  <path d="M164 186 L256 92 L348 186" fill="none" stroke="#f8fafc" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M170 238 L94 290 L94 436 L170 436 Z" fill="#ffffff" fill-opacity="0.88"/>
+  <path d="M342 238 L418 290 L418 436 L342 436 Z" fill="#ffffff" fill-opacity="0.88"/>
+
+  <!-- Warm golden portal / door -->
+  <path d="M226 436 L226 336 A30 30 0 0 1 286 336 L286 436 Z" fill="#991b1b"/>
+  <path d="M234 436 L234 340 A22 22 0 0 1 278 340 L278 436 Z" fill="url(#goldGrad)" fill-opacity="0.35"/>
+
+  <!-- Rose window with holly/gold glow -->
+  <circle cx="256" cy="212" r="28" fill="url(#goldGrad)"/>
+  <circle cx="256" cy="212" r="14" fill="#fef08a"/>
+
   <!-- Side windows -->
-  <path d="M128 370 L128 330 A12 12 0 0 1 152 330 L152 370 Z" fill="#4f46e5"/>
-  <path d="M360 370 L360 330 A12 12 0 0 1 384 330 L384 370 Z" fill="#4f46e5"/>
+  <path d="M122 374 L122 336 A12 12 0 0 1 146 336 L146 374 Z" fill="#fbbf24"/>
+  <path d="M366 374 L366 336 A12 12 0 0 1 390 336 L390 374 Z" fill="#fbbf24"/>
+
+  <!-- Christmas Tree on bottom right -->
+  <g transform="translate(332, 268)">
+    <rect x="40" y="140" width="20" height="28" rx="4" fill="#78350f"/>
+    <polygon points="50,14 14,76 86,76" fill="url(#treeGrad)"/>
+    <polygon points="50,48 6,112 94,112" fill="url(#treeGrad)"/>
+    <polygon points="50,82 0,146 100,146" fill="url(#treeGrad)"/>
+    <!-- Tree star & ornaments -->
+    <circle cx="50" cy="12" r="9" fill="#fde047"/>
+    <circle cx="38" cy="64" r="6" fill="#ef4444"/>
+    <circle cx="62" cy="94" r="6" fill="#fde047"/>
+    <circle cx="30" cy="124" r="6" fill="#ef4444"/>
+    <circle cx="68" cy="128" r="6" fill="#ffffff"/>
+  </g>
+
+  <!-- Snow ground -->
+  <path d="M56 432 Q256 418 456 432 L456 462 Q256 472 56 462 Z" fill="#ffffff" fill-opacity="0.95"/>
 </svg>

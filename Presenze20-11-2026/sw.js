@@ -2,7 +2,7 @@
  * Service Worker per Registro Presenze Oratorio (PWA)
  * Consente l'installazione su Smartphone e Tablet e garantisce l'uso offline.
  */
-const CACHE_NAME = 'oratorio-presenze-v10';
+const CACHE_NAME = 'oratorio-presenze-v11';
 const ASSETS_TO_CACHE = [
   './',
   './login.html',
@@ -26,9 +26,13 @@ const ASSETS_TO_CACHE = [
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE).catch((err) => {
-        console.warn('Cache pre-fetch warning:', err);
-      });
+      return Promise.all(
+        ASSETS_TO_CACHE.map((url) =>
+          cache.add(new Request(url, { cache: 'reload' })).catch((err) => {
+            console.warn('Cache pre-fetch warning:', url, err);
+          })
+        )
+      );
     })
   );
   self.skipWaiting();
@@ -50,16 +54,22 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
-  // Network first con fallback a cache per essere sempre aggiornati
+  if (e.request.method !== 'GET' || !e.request.url.startsWith('http')) {
+    return;
+  }
+  const isSameOrigin = new URL(e.request.url).origin === self.location.origin;
+  const fetchReq = isSameOrigin ? new Request(e.request, { cache: 'no-cache' }) : e.request;
+
+  // Network first (senza cache HTTP obsoleta) con fallback a cache offline
   e.respondWith(
-    fetch(e.request)
+    fetch(fetchReq)
       .then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE_NAME).then((cache) => {
-          if (e.request.method === 'GET' && e.request.url.startsWith('http')) {
+        if (res && res.ok && isSameOrigin) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => {
             cache.put(e.request, copy);
-          }
-        });
+          });
+        }
         return res;
       })
       .catch(() => {

@@ -5,13 +5,31 @@
  * ==========================================================================
  */
 
-// 1. REGISTRAZIONE SERVICE WORKER (PWA - Installazione su Tablet & Smartphone)
+// 1. REGISTRAZIONE SERVICE WORKER (PWA - Aggiornamento automatico immediato)
 if ('serviceWorker' in navigator) {
+  let swRefreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (swRefreshing) return;
+    swRefreshing = true;
+    window.location.reload();
+  });
+
   window.addEventListener('load', () => {
     navigator.serviceWorker
-      .register('./sw.js')
+      .register('./sw.js', { updateViaCache: 'none' })
       .then((reg) => {
         console.log('PWA Service Worker registrato:', reg.scope);
+        reg.update().catch(() => {});
+
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) {
+            reg.update().catch(() => {});
+          }
+        });
+
+        setInterval(() => {
+          reg.update().catch(() => {});
+        }, 5 * 60 * 1000);
       })
       .catch((err) => {
         console.warn('Registrazione Service Worker non riuscita:', err);
