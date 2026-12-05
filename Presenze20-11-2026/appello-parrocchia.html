@@ -288,24 +288,24 @@
           </p>
         </div>
 
-        <!-- Contatori veloci oratorio -->
+        <!-- Contatori veloci oratorio (cliccabili per filtrare) -->
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <div style="background: rgba(255, 255, 255, 0.2); padding: 6px 12px; border-radius: 10px; text-align: center;">
+          <button type="button" id="btnFilterOraAll" class="ora-stat-filter-btn active" data-filter="all" title="Mostra tutti gli iscritti della sezione" style="background: rgba(255, 255, 255, 0.2); border: 1px solid rgba(255, 255, 255, 0.25); padding: 6px 12px; border-radius: 10px; text-align: center; color: inherit;">
             <span style="display: block; font-size: 1.3rem; font-weight: 800; line-height: 1;" id="countOraIscritti">0</span>
             <span style="font-size: 0.68rem; text-transform: uppercase; font-weight: 700; color: #ffffff;">Iscritti</span>
-          </div>
-          <div style="background: rgba(22, 163, 74, 0.45); border: 1px solid rgba(255, 255, 255, 0.3); padding: 6px 12px; border-radius: 10px; text-align: center;">
+          </button>
+          <button type="button" id="btnFilterOraPresenti" class="ora-stat-filter-btn" data-filter="presenti" title="Clicca per vedere solo i presenti in cortile" style="background: rgba(22, 163, 74, 0.45); border: 1px solid rgba(255, 255, 255, 0.3); padding: 6px 12px; border-radius: 10px; text-align: center; color: inherit;">
             <span style="display: block; font-size: 1.3rem; font-weight: 800; line-height: 1;" id="countOraPresenti">0</span>
             <span style="font-size: 0.68rem; text-transform: uppercase; font-weight: 700; color: #dcfce7;">In Cortile (P)</span>
-          </div>
-          <div style="background: rgba(220, 38, 38, 0.4); border: 1px solid rgba(255, 255, 255, 0.3); padding: 6px 12px; border-radius: 10px; text-align: center;">
+          </button>
+          <button type="button" id="btnFilterOraAssenti" class="ora-stat-filter-btn" data-filter="assenti" title="Clicca per vedere solo gli assenti" style="background: rgba(220, 38, 38, 0.4); border: 1px solid rgba(255, 255, 255, 0.3); padding: 6px 12px; border-radius: 10px; text-align: center; color: inherit;">
             <span style="display: block; font-size: 1.3rem; font-weight: 800; line-height: 1;" id="countOraAssenti">0</span>
             <span style="font-size: 0.68rem; text-transform: uppercase; font-weight: 700; color: #fee2e2;">Assenti (A)</span>
-          </div>
-          <div style="background: rgba(245, 158, 11, 0.35); border: 1px solid rgba(255, 255, 255, 0.3); padding: 6px 12px; border-radius: 10px; text-align: center;">
+          </button>
+          <button type="button" id="btnFilterOraUsciti" class="ora-stat-filter-btn" data-filter="usciti" title="Clicca per vedere solo chi è uscito in famiglia" style="background: rgba(245, 158, 11, 0.35); border: 1px solid rgba(255, 255, 255, 0.3); padding: 6px 12px; border-radius: 10px; text-align: center; color: inherit;">
             <span style="display: block; font-size: 1.3rem; font-weight: 800; line-height: 1;" id="countOraUsciti">0</span>
             <span style="font-size: 0.68rem; text-transform: uppercase; font-weight: 700; color: #fef08a;">Usciti Famiglia</span>
-          </div>
+          </button>
         </div>
       </div>
     </section>
@@ -327,6 +327,11 @@
           <button id="btnOraExportCSV" type="button" class="btn-action-secondary" style="border-radius: 8px;" title="Scarica foglio presenze in formato Excel / CSV">
             <i class="fa-solid fa-file-excel"></i>
             <span>Esporta CSV</span>
+          </button>
+
+          <button id="btnOraVediResoconto" type="button" class="btn-action-secondary" style="border-radius: 8px; background: #eef2ff; color: #3730a3; border-color: #c7d2fe;" title="Vedi resoconto annuale o mensile delle presenze fino ad oggi">
+            <i class="fa-solid fa-chart-column"></i>
+            <span>Vedi Resoconto</span>
           </button>
         </div>
 
@@ -480,6 +485,97 @@
   </div>
 
 
+  <!-- ===================================================================
+       5. MODALE RESOCONTO PRESENZE (Annuale / Mensile fino ad oggi)
+       =================================================================== -->
+  <div id="resocontoModal" class="modal-overlay">
+    <div class="modal-container modal-resoconto">
+      <div class="modal-header">
+        <div>
+          <h2 id="resocontoModalTitle" class="modal-title" style="display: flex; align-items: center; gap: 8px;">
+            <i class="fa-solid fa-chart-column" style="color: #4f46e5;"></i>
+            <span>Resoconto Presenze</span>
+          </h2>
+          <p id="resocontoModalSubtitle" style="font-size: 0.8rem; color: #64748b; margin-top: 2px;">
+            Riepilogo nelle giornate abilitate fino ad oggi
+          </p>
+        </div>
+        <button type="button" id="closeResocontoModal" class="modal-close-btn" title="Chiudi">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="resoconto-body">
+        <!-- Controlli Periodo (Annuale / Mensile) & Azioni -->
+        <div class="resoconto-controls">
+          <div class="resoconto-period-tabs">
+            <button type="button" id="btnResocontoAnnuale" class="resoconto-tab-btn active">
+              <i class="fa-solid fa-calendar-check"></i>
+              <span>Annuale</span>
+            </button>
+            <button type="button" id="btnResocontoMensile" class="resoconto-tab-btn">
+              <i class="fa-solid fa-calendar-days"></i>
+              <span>Mensile</span>
+            </button>
+          </div>
+
+          <div id="resocontoMonthWrapper" class="resoconto-month-wrapper" style="display: none;">
+            <label for="resocontoMonthSelect" style="font-size: 0.8rem; font-weight: 700; color: #475569;">Mese:</label>
+            <select id="resocontoMonthSelect" class="form-select" style="padding: 6px 10px; font-size: 0.85rem; width: auto; min-width: 170px;"></select>
+          </div>
+
+          <div style="margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <input type="text" id="resocontoSearchInput" class="search-input" placeholder="🔍 Filtra per nome..." style="padding: 6px 10px; font-size: 0.85rem; width: 190px; border-radius: 8px;">
+            <button type="button" id="btnResocontoExportCSV" class="btn-action-secondary" style="border-radius: 8px; padding: 7px 12px; font-size: 0.82rem;">
+              <i class="fa-solid fa-file-csv"></i>
+              <span>Esporta CSV</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Riepilogo Numerico -->
+        <div class="resoconto-summary-grid" id="resocontoSummaryGrid">
+          <div class="resoconto-stat-card">
+            <span class="resoconto-stat-value" id="resocontoStatIscritti">0</span>
+            <span class="resoconto-stat-label">Iscritti Sezione</span>
+          </div>
+          <div class="resoconto-stat-card">
+            <span class="resoconto-stat-value" id="resocontoStatGiornate">0</span>
+            <span class="resoconto-stat-label">Giornate Abilitate</span>
+          </div>
+          <div class="resoconto-stat-card resoconto-stat-green">
+            <span class="resoconto-stat-value" id="resocontoStatPresenzeTot">0</span>
+            <span class="resoconto-stat-label">Presenze Totali</span>
+          </div>
+          <div class="resoconto-stat-card resoconto-stat-red">
+            <span class="resoconto-stat-value" id="resocontoStatAssenzeTot">0</span>
+            <span class="resoconto-stat-label">Assenze Totali</span>
+          </div>
+        </div>
+
+        <!-- Tabella Resoconto -->
+        <div class="resoconto-table-wrapper">
+          <table class="resoconto-table" id="resocontoTable">
+            <thead>
+              <tr>
+                <th>N°</th>
+                <th>Ragazzo</th>
+                <th style="text-align: center;">Presenze</th>
+                <th style="text-align: center;">Assenze</th>
+                <th style="text-align: center;">%</th>
+                <th>Dettaglio Giornate</th>
+              </tr>
+            </thead>
+            <tbody id="resocontoTableBody"></tbody>
+          </table>
+          <div id="resocontoEmptyState" style="display: none; text-align: center; padding: 32px 16px; color: #64748b;">
+            <i class="fa-solid fa-calendar-xmark" style="font-size: 2rem; color: #cbd5e1; margin-bottom: 8px;"></i>
+            <p id="resocontoEmptyText" style="font-weight: 700; color: #334155;">Nessun dato disponibile per questo periodo.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
   <!-- ===================================================================
        6. NOTIFICA TOAST
        =================================================================== -->

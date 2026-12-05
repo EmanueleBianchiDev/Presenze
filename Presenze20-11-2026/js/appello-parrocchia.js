@@ -7,6 +7,34 @@
 
 let selectedOratorioClass = localStorage.getItem('oratorio_classe_selezionata') || 'tutti';
 let oratorioSearchQuery = '';
+let oratorioStatusFilter = 'all'; // 'all' | 'presenti' | 'assenti' | 'usciti'
+let resocontoPeriodMode = 'annuale'; // 'annuale' | 'mensile'
+let resocontoSelectedMonth = '';
+let resocontoSearchQuery = '';
+
+function setOratorioStatusFilter(filter) {
+  if (filter === 'all') {
+    oratorioStatusFilter = 'all';
+  } else {
+    oratorioStatusFilter = oratorioStatusFilter === filter ? 'all' : filter;
+  }
+  renderAppelloOratorio();
+}
+
+function updateOratorioStatusFilterButtons() {
+  const map = {
+    all: 'btnFilterOraAll',
+    presenti: 'btnFilterOraPresenti',
+    assenti: 'btnFilterOraAssenti',
+    usciti: 'btnFilterOraUsciti',
+  };
+  Object.entries(map).forEach(([key, id]) => {
+    const btn = document.getElementById(id);
+    if (btn) {
+      btn.classList.toggle('active', oratorioStatusFilter === key);
+    }
+  });
+}
 
 function renderOratorioDatePermissionBanner(currentDate) {
   let banner = document.getElementById('oratorioDatePermissionBanner');
@@ -106,11 +134,17 @@ function renderAppelloOratorio() {
   document.getElementById('countOraPresenti').textContent = countPresenti;
   document.getElementById('countOraAssenti').textContent = countAssenti;
   document.getElementById('countOraUsciti').textContent = countUsciti;
+  updateOratorioStatusFilterButtons();
 
-  // Filtra per ricerca testuale
+  // Filtra per stato (Iscritti / In Cortile / Assenti / Usciti) e ricerca testuale
   const filtered = classKids.filter((k) => {
-    if (!oratorioSearchQuery.trim()) return true;
     const att = dayAttendance[k.id] || {};
+    const isPresent = Boolean(att.oratorio);
+    if (oratorioStatusFilter === 'presenti' && !isPresent) return false;
+    if (oratorioStatusFilter === 'assenti' && isPresent) return false;
+    if (oratorioStatusFilter === 'usciti' && !(isPresent && att.uscito)) return false;
+
+    if (!oratorioSearchQuery.trim()) return true;
     const daily = parseDailyNoteAndExit(att.noteGiorno || '');
     const q = oratorioSearchQuery.toLowerCase().trim();
     return `${k.cognome} ${k.nome} ${k.allergie || ''} ${k.deleghe || ''} ${k.note || ''} ${daily.uscita} ${daily.note}`.toLowerCase().includes(q);
@@ -118,12 +152,24 @@ function renderAppelloOratorio() {
 
   const tableBody = document.getElementById('registerOratorioTableBody');
   const emptyState = document.getElementById('oratorioEmptyState');
+  const emptyStateText = document.getElementById('oratorioEmptyStateText');
   const tableEl = document.getElementById('registerOratorioTable');
   if (!tableBody) return;
 
   tableBody.innerHTML = '';
 
   if (filtered.length === 0) {
+    if (emptyStateText) {
+      if (oratorioStatusFilter === 'presenti') {
+        emptyStateText.textContent = 'Nessun presente in cortile per questo gruppo';
+      } else if (oratorioStatusFilter === 'assenti') {
+        emptyStateText.textContent = 'Nessun assente per questo gruppo';
+      } else if (oratorioStatusFilter === 'usciti') {
+        emptyStateText.textContent = 'Nessun ragazzo uscito in famiglia per questo gruppo';
+      } else {
+        emptyStateText.textContent = 'Nessun iscritto trovato per questo gruppo';
+      }
+    }
     if (emptyState) emptyState.style.display = 'block';
     if (tableEl) tableEl.style.display = 'none';
     return;
@@ -680,7 +726,309 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
-// 9. INIZIALIZZAZIONE ALL'AVVIO
+// 9. RESOCONTO PRESENZE (Annuale / Mensile nelle date abilitate fino ad oggi)
+function getOratorioAllowedDatesUpToToday(includeAnimatoriOnly = false) {
+  const todayStr = typeof getTodayString === 'function' ? getTodayString() : new Date().toISOString().slice(0, 10);
+  const extra = typeof getExtraAllowedDates === 'function'
+    ? getExtraAllowedDates()
+    : { oratorio: [], animatoriOnly: [], catechismo: [] };
+
+  const dateSet = new Set();
+  if (typeof ORATORIO_ALLOWED_DATES !== 'undefined' && ORATORIO_ALLOWED_DATES instanceof Set) {
+    ORATORIO_ALLOWED_DATES.forEach((d) => dateSet.add(d));
+  }
+  (extra.oratorio || []).forEach((d) => dateSet.add(d));
+
+  if (includeAnimatoriOnly) {
+    if (typeof ANIMATORI_ONLY_ALLOWED_DATES !== 'undefined' && ANIMATORI_ONLY_ALLOWED_DATES instanceof Set) {
+      ANIMATORI_ONLY_ALLOWED_DATES.forEach((d) => dateSet.add(d));
+    }
+    (extra.animatoriOnly || []).forEach((d) => dateSet.add(d));
+  }
+
+  return Array.from(dateSet)
+    .filter((d) => d && d <= todayStr)
+    .sort();
+}
+
+function getAvailableResocontoMonths(dates) {
+  const months = new Set();
+  dates.forEach((d) => {
+    if (d && d.length >= 7) months.add(d.slice(0, 7));
+  });
+  return Array.from(months).sort();
+}
+
+function formatMonthLabel(ym) {
+  if (!ym || ym.length < 7) return ym;
+  const [y, m] = ym.split('-');
+  const d = new Date(parseInt(y, 10), parseInt(m, 10) - 1, 1);
+  try {
+    const label = d.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  } catch (e) {
+    return ym;
+  }
+}
+
+function formatShortDateDDMM(dateStr) {
+  if (!dateStr || dateStr.length < 10) return dateStr;
+  return `${dateStr.slice(8, 10)}/${dateStr.slice(5, 7)}`;
+}
+
+function computeResocontoData() {
+  const todayStr = typeof getTodayString === 'function' ? getTodayString() : new Date().toISOString().slice(0, 10);
+  const people = getPeople();
+  const allAttendance = getAllAttendance();
+
+  const classPeople = people
+    .filter((p) => (selectedOratorioClass === 'tutti' ? true : p.anno === selectedOratorioClass))
+    .sort((a, b) => (a.cognome || '').localeCompare(b.cognome || ''));
+
+  let standardDates = getOratorioAllowedDatesUpToToday(false);
+  let animatoriDates = getOratorioAllowedDatesUpToToday(true);
+
+  if (resocontoPeriodMode === 'mensile' && resocontoSelectedMonth) {
+    standardDates = standardDates.filter((d) => d.startsWith(resocontoSelectedMonth));
+    animatoriDates = animatoriDates.filter((d) => d.startsWith(resocontoSelectedMonth));
+  }
+
+  const rows = classPeople.map((p) => {
+    const isAnim = typeof isPersonAnimatore === 'function' && isPersonAnimatore(p);
+    const applicableDates = isAnim ? animatoriDates : standardDates;
+    let presenti = 0;
+    const details = applicableDates.map((d) => {
+      const isPres = Boolean(allAttendance[d] && allAttendance[d][p.id] && allAttendance[d][p.id].oratorio);
+      if (isPres) presenti++;
+      return { date: d, present: isPres };
+    });
+    const totalDates = applicableDates.length;
+    const assenti = Math.max(0, totalDates - presenti);
+    const perc = totalDates > 0 ? Math.round((presenti / totalDates) * 100) : 0;
+    return {
+      person: p,
+      isAnim,
+      presenti,
+      assenti,
+      totalDates,
+      perc,
+      details,
+    };
+  });
+
+  return {
+    todayStr,
+    classPeople,
+    standardDates,
+    animatoriDates,
+    rows,
+  };
+}
+
+function populateResocontoMonthSelect() {
+  const select = document.getElementById('resocontoMonthSelect');
+  if (!select) return;
+  const includeAnim = selectedOratorioClass === 'tutti' || selectedOratorioClass === 'animatore';
+  const allDates = getOratorioAllowedDatesUpToToday(includeAnim);
+  const months = getAvailableResocontoMonths(allDates);
+
+  select.innerHTML = '';
+  if (months.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = 'Nessun mese disponibile';
+    select.appendChild(opt);
+    resocontoSelectedMonth = '';
+    return;
+  }
+
+  months.forEach((ym) => {
+    const opt = document.createElement('option');
+    opt.value = ym;
+    opt.textContent = formatMonthLabel(ym);
+    select.appendChild(opt);
+  });
+
+  if (!months.includes(resocontoSelectedMonth)) {
+    resocontoSelectedMonth = months[months.length - 1];
+  }
+  select.value = resocontoSelectedMonth;
+}
+
+function renderResocontoModal() {
+  const data = computeResocontoData();
+  const classLabel = selectedOratorioClass === 'tutti'
+    ? 'Tutte le Classi'
+    : (ANNO_LABELS[selectedOratorioClass] || selectedOratorioClass);
+
+  const titleEl = document.getElementById('resocontoModalTitle');
+  const subtitleEl = document.getElementById('resocontoModalSubtitle');
+  if (titleEl) {
+    titleEl.innerHTML = `<i class="fa-solid fa-chart-column" style="color: #4f46e5;"></i> <span>Resoconto Presenze • ${escapeHtml(classLabel)}</span>`;
+  }
+  if (subtitleEl) {
+    const periodDesc = resocontoPeriodMode === 'mensile' && resocontoSelectedMonth
+      ? `Mese di ${formatMonthLabel(resocontoSelectedMonth)}`
+      : 'Resoconto Annuale';
+    subtitleEl.textContent = `${periodDesc} • Date abilitate fino al ${formatItalianDate(data.todayStr)}`;
+  }
+
+  const btnAnnuale = document.getElementById('btnResocontoAnnuale');
+  const btnMensile = document.getElementById('btnResocontoMensile');
+  const monthWrapper = document.getElementById('resocontoMonthWrapper');
+  if (btnAnnuale) btnAnnuale.classList.toggle('active', resocontoPeriodMode === 'annuale');
+  if (btnMensile) btnMensile.classList.toggle('active', resocontoPeriodMode === 'mensile');
+  if (monthWrapper) monthWrapper.style.display = resocontoPeriodMode === 'mensile' ? 'flex' : 'none';
+
+  // Filtro ricerca dentro il resoconto
+  const q = resocontoSearchQuery.toLowerCase().trim();
+  const filteredRows = data.rows.filter((r) => {
+    if (!q) return true;
+    const annoName = ANNO_LABELS[r.person.anno] || r.person.anno || '';
+    return `${r.person.cognome} ${r.person.nome} ${annoName}`.toLowerCase().includes(q);
+  });
+
+  // Statistiche aggregate
+  const totalPresenze = filteredRows.reduce((sum, r) => sum + r.presenti, 0);
+  const totalAssenze = filteredRows.reduce((sum, r) => sum + r.assenti, 0);
+
+  const elIscritti = document.getElementById('resocontoStatIscritti');
+  const elGiornate = document.getElementById('resocontoStatGiornate');
+  const elPresTot = document.getElementById('resocontoStatPresenzeTot');
+  const elAssTot = document.getElementById('resocontoStatAssenzeTot');
+
+  if (elIscritti) elIscritti.textContent = filteredRows.length;
+  if (elGiornate) {
+    if (selectedOratorioClass === 'animatore') {
+      elGiornate.textContent = data.animatoriDates.length;
+    } else if (selectedOratorioClass === 'tutti' && data.animatoriDates.length !== data.standardDates.length) {
+      elGiornate.textContent = `${data.standardDates.length} (${data.animatoriDates.length} anim.)`;
+    } else {
+      elGiornate.textContent = data.standardDates.length;
+    }
+  }
+  if (elPresTot) elPresTot.textContent = totalPresenze;
+  if (elAssTot) elAssTot.textContent = totalAssenze;
+
+  const tbody = document.getElementById('resocontoTableBody');
+  const tableEl = document.getElementById('resocontoTable');
+  const emptyEl = document.getElementById('resocontoEmptyState');
+  const emptyTextEl = document.getElementById('resocontoEmptyText');
+  if (!tbody) return;
+
+  tbody.innerHTML = '';
+
+  if (filteredRows.length === 0) {
+    if (tableEl) tableEl.style.display = 'none';
+    if (emptyEl) emptyEl.style.display = 'block';
+    if (emptyTextEl) emptyTextEl.textContent = 'Nessun iscritto trovato per questa sezione.';
+    return;
+  }
+
+  if (tableEl) tableEl.style.display = 'table';
+  if (emptyEl) emptyEl.style.display = 'none';
+
+  filteredRows.forEach((r, idx) => {
+    const tr = document.createElement('tr');
+    const annoName = ANNO_LABELS[r.person.anno] || r.person.anno;
+
+    let percBg = '#fee2e2';
+    let percColor = '#b91c1c';
+    if (r.totalDates === 0) {
+      percBg = '#f1f5f9';
+      percColor = '#64748b';
+    } else if (r.perc >= 75) {
+      percBg = '#dcfce7';
+      percColor = '#15803d';
+    } else if (r.perc >= 50) {
+      percBg = '#fef3c7';
+      percColor = '#92400e';
+    }
+
+    const detailsHtml = r.details.length > 0
+      ? `<div class="resoconto-date-badges">
+          ${r.details.map((d) => `
+            <span class="resoconto-date-pill ${d.present ? 'present' : 'absent'}" title="${formatItalianDate(d.date)}: ${d.present ? 'Presente' : 'Assente'}">
+              ${formatShortDateDDMM(d.date)} ${d.present ? 'P' : 'A'}
+            </span>
+          `).join('')}
+        </div>`
+      : '<span style="font-size: 0.78rem; color: #94a3b8;">Nessuna giornata abilitata nel periodo</span>';
+
+    tr.innerHTML = `
+      <td style="font-weight: 700; color: #64748b; width: 40px;">${idx + 1}</td>
+      <td>
+        <div style="font-weight: 800; color: #0f172a;">${escapeHtml(r.person.cognome)} ${escapeHtml(r.person.nome)}</div>
+        ${selectedOratorioClass === 'tutti' ? `<div style="font-size: 0.74rem; color: #64748b; font-weight: 600;">${escapeHtml(annoName)}</div>` : ''}
+      </td>
+      <td style="text-align: center; font-weight: 800; color: #15803d;">${r.presenti}</td>
+      <td style="text-align: center; font-weight: 800; color: #b91c1c;">${r.assenti}</td>
+      <td style="text-align: center;">
+        <span class="resoconto-perc-badge" style="background: ${percBg}; color: ${percColor};">
+          ${r.totalDates > 0 ? `${r.perc}%` : '-'}
+        </span>
+      </td>
+      <td>${detailsHtml}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function openResocontoModal() {
+  const modal = document.getElementById('resocontoModal');
+  if (!modal) return;
+  populateResocontoMonthSelect();
+  renderResocontoModal();
+  modal.classList.add('open');
+}
+
+function closeResocontoModal() {
+  const modal = document.getElementById('resocontoModal');
+  if (modal) modal.classList.remove('open');
+}
+
+function exportResocontoCSV() {
+  const data = computeResocontoData();
+  const classSlug = selectedOratorioClass === 'tutti' ? 'tutte_le_classi' : selectedOratorioClass;
+  const periodSlug = resocontoPeriodMode === 'mensile' && resocontoSelectedMonth
+    ? `mensile_${resocontoSelectedMonth}`
+    : 'annuale';
+
+  let csv = '\uFEFFCognome,Nome,Classe,Periodo,Presenze,Assenze,Giornate Abilitate,Percentuale,Dettaglio Date\n';
+
+  data.rows.forEach((r) => {
+    const annoName = ANNO_LABELS[r.person.anno] || r.person.anno;
+    const periodLabel = resocontoPeriodMode === 'mensile' && resocontoSelectedMonth
+      ? formatMonthLabel(resocontoSelectedMonth)
+      : `Annuale fino al ${data.todayStr}`;
+    const detailStr = r.details.map((d) => `${formatShortDateDDMM(d.date)}:${d.present ? 'P' : 'A'}`).join(' | ');
+
+    const row = [
+      `"${(r.person.cognome || '').replace(/"/g, '""')}"`,
+      `"${(r.person.nome || '').replace(/"/g, '""')}"`,
+      `"${annoName}"`,
+      `"${periodLabel}"`,
+      r.presenti,
+      r.assenti,
+      r.totalDates,
+      `"${r.totalDates > 0 ? `${r.perc}%` : '-'}"`,
+      `"${detailStr}"`,
+    ];
+    csv += row.join(',') + '\n';
+  });
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `resoconto_oratorio_${classSlug}_${periodSlug}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  showToast('Resoconto CSV scaricato con successo!');
+}
+
+// 10. INIZIALIZZAZIONE ALL'AVVIO
 document.addEventListener('DOMContentLoaded', async () => {
   if (typeof window.whenAuthReady === 'function') {
     const session = await window.whenAuthReady();
@@ -690,7 +1038,18 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnNuovoIscritto = document.getElementById('btnOraNuovoIscritto');
   const btnExport = document.getElementById('btnOraExportCSV');
   const btnPrint = document.getElementById('btnOraPrint');
+  const btnVediResoconto = document.getElementById('btnOraVediResoconto');
   const searchInput = document.getElementById('searchOratorioInput');
+
+  const btnFilterAll = document.getElementById('btnFilterOraAll');
+  const btnFilterPresenti = document.getElementById('btnFilterOraPresenti');
+  const btnFilterAssenti = document.getElementById('btnFilterOraAssenti');
+  const btnFilterUsciti = document.getElementById('btnFilterOraUsciti');
+
+  if (btnFilterAll) btnFilterAll.addEventListener('click', () => setOratorioStatusFilter('all'));
+  if (btnFilterPresenti) btnFilterPresenti.addEventListener('click', () => setOratorioStatusFilter('presenti'));
+  if (btnFilterAssenti) btnFilterAssenti.addEventListener('click', () => setOratorioStatusFilter('assenti'));
+  if (btnFilterUsciti) btnFilterUsciti.addEventListener('click', () => setOratorioStatusFilter('usciti'));
 
   if (btnTuttiPresenti) btnTuttiPresenti.addEventListener('click', markAllVisiblePresentOratorio);
   if (btnNuovoIscritto) {
@@ -705,6 +1064,48 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   if (btnExport) btnExport.addEventListener('click', exportOratorioCSV);
   if (btnPrint) btnPrint.addEventListener('click', () => window.print());
+  if (btnVediResoconto) btnVediResoconto.addEventListener('click', openResocontoModal);
+
+  const resocontoModal = document.getElementById('resocontoModal');
+  const closeResocontoBtn = document.getElementById('closeResocontoModal');
+  const btnResocontoAnnuale = document.getElementById('btnResocontoAnnuale');
+  const btnResocontoMensile = document.getElementById('btnResocontoMensile');
+  const resocontoMonthSelect = document.getElementById('resocontoMonthSelect');
+  const resocontoSearchInput = document.getElementById('resocontoSearchInput');
+  const btnResocontoExport = document.getElementById('btnResocontoExportCSV');
+
+  if (closeResocontoBtn) closeResocontoBtn.addEventListener('click', closeResocontoModal);
+  if (resocontoModal) {
+    resocontoModal.addEventListener('click', (e) => {
+      if (e.target === resocontoModal) closeResocontoModal();
+    });
+  }
+  if (btnResocontoAnnuale) {
+    btnResocontoAnnuale.addEventListener('click', () => {
+      resocontoPeriodMode = 'annuale';
+      renderResocontoModal();
+    });
+  }
+  if (btnResocontoMensile) {
+    btnResocontoMensile.addEventListener('click', () => {
+      resocontoPeriodMode = 'mensile';
+      populateResocontoMonthSelect();
+      renderResocontoModal();
+    });
+  }
+  if (resocontoMonthSelect) {
+    resocontoMonthSelect.addEventListener('change', (e) => {
+      resocontoSelectedMonth = e.target.value;
+      renderResocontoModal();
+    });
+  }
+  if (resocontoSearchInput) {
+    resocontoSearchInput.addEventListener('input', (e) => {
+      resocontoSearchQuery = e.target.value;
+      renderResocontoModal();
+    });
+  }
+  if (btnResocontoExport) btnResocontoExport.addEventListener('click', exportResocontoCSV);
 
   if (searchInput) {
     searchInput.addEventListener('input', (e) => {
@@ -719,10 +1120,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 // Callback aggiornamento data o dati
 window.onDateUpdated = function () {
   renderAppelloOratorio();
+  const modal = document.getElementById('resocontoModal');
+  if (modal && modal.classList.contains('open')) renderResocontoModal();
 };
 
 window.onDataUpdated = function () {
   renderAppelloOratorio();
+  const modal = document.getElementById('resocontoModal');
+  if (modal && modal.classList.contains('open')) renderResocontoModal();
 };
 
 let resizeOratorioTimer = null;
