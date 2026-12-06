@@ -980,6 +980,9 @@ function openResocontoModal() {
   populateResocontoMonthSelect();
   renderResocontoModal();
   modal.classList.add('open');
+  if (typeof triggerAutoSyncNow === 'function') {
+    triggerAutoSyncNow(null, { fullSync: true });
+  }
 }
 
 function closeResocontoModal() {

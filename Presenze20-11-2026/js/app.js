@@ -421,7 +421,7 @@ function initDatabaseSyncButton() {
       } else {
         showToast('Database non raggiungibile (modalità offline attiva).');
       }
-    });
+    }, { fullSync: true });
   });
 }
 

@@ -884,16 +884,97 @@ let _autoSyncIntervalId = null;
 let _realtimeChannel = null;
 let _realtimeDebounceTimer = null;
 let _autoSyncInitialized = false;
+let _lastPresenzeSyncAt = null;
 
 function _flushPendingAutoSync() {
   if (_queuedSyncRequest && !_isSyncingRemote && _pendingWriteCount === 0) {
     const req = _queuedSyncRequest;
     _queuedSyncRequest = null;
-    syncRemoteSupabase(req.dateStr, req.onSyncedCallback);
+    syncRemoteSupabase(req.dateStr, req.onSyncedCallback, req.options);
   }
 }
 
-async function syncRemoteSupabase(dateStr, onSyncedCallback) {
+async function _fetchAllPresenzeRows(client) {
+  const pageSize = 1000;
+  let from = 0;
+  const allRows = [];
+  while (true) {
+    const { data, error } = await client
+      .from('presenze')
+      .select('*')
+      .order('id', { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) {
+      return { data: null, error };
+    }
+    if (Array.isArray(data) && data.length > 0) {
+      allRows.push(...data);
+    }
+    if (!data || data.length < pageSize) {
+      break;
+    }
+    from += pageSize;
+  }
+  return { data: allRows, error: null };
+}
+
+function _applyPresenzeRowsToLocal(rows, replaceAll) {
+  const all = replaceAll ? {} : getAllAttendance();
+  let maxUpdatedMs = _lastPresenzeSyncAt ? new Date(_lastPresenzeSyncAt).getTime() : 0;
+
+  rows.forEach((r) => {
+    if (r.updated_at) {
+      const ts = new Date(r.updated_at).getTime();
+      if (!Number.isNaN(ts) && ts > maxUpdatedMs) {
+        maxUpdatedMs = ts;
+      }
+    }
+
+    if (r.data === CONFIG_ACTIVITIES_DATA_KEY) {
+      if (r.iscritto_id === CONFIG_ACTIVITIES_ITEM_ID && r.note_giorno) {
+        try {
+          const parsedAct = JSON.parse(r.note_giorno);
+          if (Array.isArray(parsedAct)) {
+            localStorage.setItem(GLOBAL_ACTIVITIES_KEY, JSON.stringify(parsedAct));
+          }
+        } catch (e) {}
+      } else if (r.iscritto_id === CONFIG_EXTRA_GIORNATE_ITEM_ID && r.note_giorno) {
+        try {
+          const parsedExtra = JSON.parse(r.note_giorno);
+          if (parsedExtra && typeof parsedExtra === 'object') {
+            localStorage.setItem(
+              EXTRA_GIORNATE_KEY,
+              JSON.stringify({
+                oratorio: Array.isArray(parsedExtra.oratorio) ? parsedExtra.oratorio : [],
+                animatoriOnly: Array.isArray(parsedExtra.animatoriOnly) ? parsedExtra.animatoriOnly : [],
+                catechismo: Array.isArray(parsedExtra.catechismo) ? parsedExtra.catechismo : [],
+              })
+            );
+          }
+        } catch (e) {}
+      }
+      return;
+    }
+
+    if (!r.data || !r.iscritto_id) return;
+    if (!all[r.data]) {
+      all[r.data] = {};
+    }
+    all[r.data][r.iscritto_id] = {
+      catechismo: Boolean(r.catechismo),
+      oratorio: Boolean(r.oratorio),
+      messa: Boolean(r.messa),
+      uscito: Boolean(r.uscito),
+      oraUscita: r.ora_uscita || '',
+      noteGiorno: r.note_giorno || '',
+    };
+  });
+
+  saveAllAttendance(all);
+  _lastPresenzeSyncAt = maxUpdatedMs > 0 ? new Date(maxUpdatedMs).toISOString() : new Date().toISOString();
+}
+
+async function syncRemoteSupabase(dateStr, onSyncedCallback, options = {}) {
   const client = getSupabaseClient();
   if (!client) {
     if (onSyncedCallback) onSyncedCallback(false, false);
@@ -902,7 +983,7 @@ async function syncRemoteSupabase(dateStr, onSyncedCallback) {
 
   // Se ci sono scritture locali in volo o una sync già in corso, accoda la richiesta
   if (_isSyncingRemote || _pendingWriteCount > 0) {
-    _queuedSyncRequest = { dateStr, onSyncedCallback };
+    _queuedSyncRequest = { dateStr, onSyncedCallback, options };
     return;
   }
 
@@ -916,8 +997,7 @@ async function syncRemoteSupabase(dateStr, onSyncedCallback) {
     }
 
     const prevPeopleRaw = localStorage.getItem('registro_iscritti_v2') || '';
-    const prevAllAtt = getAllAttendance();
-    const prevDayAttRaw = JSON.stringify(prevAllAtt[dateStr] || {});
+    const prevAllAttRaw = localStorage.getItem('registro_presenze_v1') || '';
     const prevActivitiesRaw = localStorage.getItem(GLOBAL_ACTIVITIES_KEY) || '';
     const prevExtraRaw = localStorage.getItem(EXTRA_GIORNATE_KEY) || '';
 
@@ -976,76 +1056,44 @@ async function syncRemoteSupabase(dateStr, onSyncedCallback) {
       console.warn('Avviso lettura tabella iscritti da Supabase:', peopleErr.message);
     }
 
-    const { data: remoteAtt, error: attErr } = await client
-      .from('presenze')
-      .select('*')
-      .eq('data', dateStr);
+    const forceFullSync = Boolean(options && options.fullSync);
+    let attErr = null;
 
-    if (!attErr && remoteAtt) {
-      const all = getAllAttendance();
-      const freshDayAtt = {};
-      remoteAtt.forEach((r) => {
-        freshDayAtt[r.iscritto_id] = {
-          catechismo: Boolean(r.catechismo),
-          oratorio: Boolean(r.oratorio),
-          messa: Boolean(r.messa),
-          uscito: Boolean(r.uscito),
-          oraUscita: r.ora_uscita || '',
-          noteGiorno: r.note_giorno || '',
-        };
-      });
-      all[dateStr] = freshDayAtt;
-      saveAllAttendance(all);
-    } else if (attErr) {
-      console.warn('Avviso lettura presenze da Supabase:', attErr.message);
-    }
-
-    // Sincronizza la struttura globale delle attività dell'oratorio (visibile a tutti, valida per tutti i giorni)
-    const { data: remoteActConfig, error: actErr } = await client
-      .from('presenze')
-      .select('note_giorno')
-      .eq('data', CONFIG_ACTIVITIES_DATA_KEY)
-      .eq('iscritto_id', CONFIG_ACTIVITIES_ITEM_ID)
-      .maybeSingle();
-
-    if (!actErr && remoteActConfig && remoteActConfig.note_giorno) {
-      try {
-        const parsedAct = JSON.parse(remoteActConfig.note_giorno);
-        if (Array.isArray(parsedAct)) {
-          localStorage.setItem(GLOBAL_ACTIVITIES_KEY, JSON.stringify(parsedAct));
+    if (!_lastPresenzeSyncAt || forceFullSync) {
+      // Prima sincronizzazione (o sync completa): scarica TUTTE le date per alimentare anche il Resoconto Annuale/Mensile
+      const { data: allRemoteAtt, error: fullAttErr } = await _fetchAllPresenzeRows(client);
+      attErr = fullAttErr;
+      if (!fullAttErr && allRemoteAtt) {
+        _applyPresenzeRowsToLocal(allRemoteAtt, true);
+      } else if (fullAttErr) {
+        console.warn('Avviso lettura completa presenze da Supabase:', fullAttErr.message);
+      }
+    } else {
+      // Sincronizzazione incrementale: scarica tutte le modifiche recenti su qualsiasi data
+      const sinceMs = Math.max(0, new Date(_lastPresenzeSyncAt).getTime() - 10000);
+      const sinceIso = new Date(sinceMs).toISOString();
+      const { data: deltaAtt, error: deltaErr } = await client
+        .from('presenze')
+        .select('*')
+        .gte('updated_at', sinceIso);
+      attErr = deltaErr;
+      if (!deltaErr && deltaAtt) {
+        if (deltaAtt.length > 0) {
+          _applyPresenzeRowsToLocal(deltaAtt, false);
         }
-      } catch (e) {}
-    }
-
-    // Sincronizza le giornate extra abilitate dall'admin
-    const { data: remoteExtraDates, error: extraErr } = await client
-      .from('presenze')
-      .select('note_giorno')
-      .eq('data', CONFIG_ACTIVITIES_DATA_KEY)
-      .eq('iscritto_id', CONFIG_EXTRA_GIORNATE_ITEM_ID)
-      .maybeSingle();
-
-    if (!extraErr && remoteExtraDates && remoteExtraDates.note_giorno) {
-      try {
-        const parsedExtra = JSON.parse(remoteExtraDates.note_giorno);
-        if (parsedExtra && typeof parsedExtra === 'object') {
-          localStorage.setItem(EXTRA_GIORNATE_KEY, JSON.stringify({
-            oratorio: Array.isArray(parsedExtra.oratorio) ? parsedExtra.oratorio : [],
-            animatoriOnly: Array.isArray(parsedExtra.animatoriOnly) ? parsedExtra.animatoriOnly : [],
-            catechismo: Array.isArray(parsedExtra.catechismo) ? parsedExtra.catechismo : [],
-          }));
-        }
-      } catch (e) {}
+      } else if (deltaErr) {
+        console.warn('Avviso lettura incrementale presenze da Supabase:', deltaErr.message);
+      }
     }
 
     const newPeopleRaw = localStorage.getItem('registro_iscritti_v2') || '';
-    const newDayAttRaw = JSON.stringify((getAllAttendance())[dateStr] || {});
+    const newAllAttRaw = localStorage.getItem('registro_presenze_v1') || '';
     const newActivitiesRaw = localStorage.getItem(GLOBAL_ACTIVITIES_KEY) || '';
     const newExtraRaw = localStorage.getItem(EXTRA_GIORNATE_KEY) || '';
 
     const hasChanges =
       prevPeopleRaw !== newPeopleRaw ||
-      prevDayAttRaw !== newDayAttRaw ||
+      prevAllAttRaw !== newAllAttRaw ||
       prevActivitiesRaw !== newActivitiesRaw ||
       prevExtraRaw !== newExtraRaw;
 
@@ -1059,12 +1107,12 @@ async function syncRemoteSupabase(dateStr, onSyncedCallback) {
     if (_queuedSyncRequest && _pendingWriteCount === 0) {
       const next = _queuedSyncRequest;
       _queuedSyncRequest = null;
-      setTimeout(() => syncRemoteSupabase(next.dateStr, next.onSyncedCallback), 50);
+      setTimeout(() => syncRemoteSupabase(next.dateStr, next.onSyncedCallback, next.options), 50);
     }
   }
 }
 
-function triggerAutoSyncNow(dateOverride) {
+function triggerAutoSyncNow(dateOverride, options) {
   if (!_autoSyncConfig) return;
   const targetDate = dateOverride || (typeof _autoSyncConfig.getDate === 'function' ? _autoSyncConfig.getDate() : getCurrentDate());
   syncRemoteSupabase(targetDate, (connected, hasChanges) => {
@@ -1074,7 +1122,7 @@ function triggerAutoSyncNow(dateOverride) {
     if (connected && hasChanges && typeof _autoSyncConfig.onDataChanged === 'function') {
       _autoSyncConfig.onDataChanged();
     }
-  });
+  }, options);
 }
 
 function _scheduleRealtimeSync() {
@@ -1108,21 +1156,8 @@ function _setupRealtimeSubscription() {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'presenze' },
-        (payload) => {
-          const activeDate = _autoSyncConfig && typeof _autoSyncConfig.getDate === 'function'
-            ? _autoSyncConfig.getDate()
-            : getCurrentDate();
-          const newDate = payload && payload.new ? payload.new.data : null;
-          const oldDate = payload && payload.old ? payload.old.data : null;
-          if (
-            !newDate && !oldDate ||
-            newDate === activeDate ||
-            oldDate === activeDate ||
-            newDate === CONFIG_ACTIVITIES_DATA_KEY ||
-            oldDate === CONFIG_ACTIVITIES_DATA_KEY
-          ) {
-            _scheduleRealtimeSync();
-          }
+        () => {
+          _scheduleRealtimeSync();
         }
       )
       .subscribe();
