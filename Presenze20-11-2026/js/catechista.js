@@ -803,6 +803,286 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+// 10b. RESOCONTO PRESENZE CATECHISMO (Annuale / Mensile nelle giornate abilitate fino ad oggi)
+let resocontoPeriodMode = 'annuale'; // 'annuale' | 'mensile'
+let resocontoSelectedMonth = '';
+let resocontoClassFilter = 'tutti'; // 'tutti' | id classe
+let resocontoSearchQuery = '';
+
+function getCatechismoAllowedDatesUpToToday() {
+  const todayStr = typeof getTodayString === 'function' ? getTodayString() : new Date().toISOString().slice(0, 10);
+  const extra = typeof getExtraAllowedDates === 'function' ? getExtraAllowedDates() : { catechismo: [] };
+  const dateSet = new Set();
+
+  if (typeof CATECHISMO_ALLOWED_DATES !== 'undefined') {
+    CATECHISMO_ALLOWED_DATES.forEach((d) => {
+      if (d <= todayStr) dateSet.add(d);
+    });
+  }
+  (extra.catechismo || []).forEach((d) => {
+    if (d <= todayStr) dateSet.add(d);
+  });
+
+  return Array.from(dateSet).sort();
+}
+
+function getAvailableCatResocontoMonths(dates) {
+  const months = new Set();
+  dates.forEach((d) => {
+    if (d && d.length >= 7) months.add(d.slice(0, 7));
+  });
+  return Array.from(months).sort();
+}
+
+function formatCatMonthLabel(ym) {
+  if (!ym || ym.length < 7) return ym;
+  const [year, month] = ym.split('-');
+  const names = [
+    'Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno',
+    'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre',
+  ];
+  const idx = parseInt(month, 10) - 1;
+  return `${names[idx] || month} ${year}`;
+}
+
+function formatCatShortDate(dateStr) {
+  if (!dateStr || dateStr.length < 10) return dateStr;
+  return `${dateStr.slice(8, 10)}/${dateStr.slice(5, 7)}`;
+}
+
+function computeCatechismoResocontoData() {
+  const people = getPeople();
+  const classStudents = people
+    .filter((p) => {
+      if (!isCatechismoStudent(p)) return false;
+      if (resocontoClassFilter !== 'tutti' && p.anno !== resocontoClassFilter) return false;
+      return true;
+    })
+    .sort((a, b) => (a.cognome || '').localeCompare(b.cognome || ''));
+
+  let dates = getCatechismoAllowedDatesUpToToday();
+  if (resocontoPeriodMode === 'mensile' && resocontoSelectedMonth) {
+    dates = dates.filter((d) => d.startsWith(resocontoSelectedMonth));
+  }
+
+  const rows = classStudents.map((p) => {
+    let presenti = 0;
+    const details = dates.map((d) => {
+      const isPres = isStudentCatechismoPresent(d, p.id);
+      if (isPres) presenti++;
+      return { date: d, present: isPres };
+    });
+    const totalDates = dates.length;
+    const assenti = Math.max(0, totalDates - presenti);
+    const perc = totalDates > 0 ? Math.round((presenti / totalDates) * 100) : 0;
+    return {
+      person: p,
+      presenti,
+      assenti,
+      totalDates,
+      perc,
+      details,
+    };
+  });
+
+  return { classStudents, dates, rows };
+}
+
+function populateCatResocontoClassSelect() {
+  const select = document.getElementById('resocontoClassSelect');
+  if (!select) return;
+  select.innerHTML = '<option value="tutti">Tutte le Classi</option>';
+  CATECHISMO_CLASSES.forEach((c) => {
+    const opt = document.createElement('option');
+    opt.value = c.id;
+    opt.textContent = c.label;
+    select.appendChild(opt);
+  });
+  select.value = resocontoClassFilter;
+}
+
+function populateCatResocontoMonthSelect() {
+  const select = document.getElementById('resocontoMonthSelect');
+  if (!select) return;
+  const allDates = getCatechismoAllowedDatesUpToToday();
+  const months = getAvailableCatResocontoMonths(allDates);
+
+  select.innerHTML = '';
+  if (months.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = 'Nessun mese disponibile';
+    select.appendChild(opt);
+    resocontoSelectedMonth = '';
+    return;
+  }
+
+  months.forEach((ym) => {
+    const opt = document.createElement('option');
+    opt.value = ym;
+    opt.textContent = formatCatMonthLabel(ym);
+    select.appendChild(opt);
+  });
+
+  if (!months.includes(resocontoSelectedMonth)) {
+    resocontoSelectedMonth = months[months.length - 1];
+  }
+  select.value = resocontoSelectedMonth;
+}
+
+function renderCatResocontoModal() {
+  const data = computeCatechismoResocontoData();
+  const classObj = CATECHISMO_CLASSES.find((c) => c.id === resocontoClassFilter);
+  const classLabel = classObj ? classObj.label : 'Tutte le Classi';
+
+  const titleEl = document.getElementById('resocontoModalTitle');
+  const subtitleEl = document.getElementById('resocontoModalSubtitle');
+  if (titleEl) {
+    titleEl.innerHTML = `<i class="fa-solid fa-chart-column" style="color: #4f46e5;"></i> <span>Resoconto Catechismo • ${escapeHtml(classLabel)}</span>`;
+  }
+  if (subtitleEl) {
+    const periodDesc = resocontoPeriodMode === 'mensile' && resocontoSelectedMonth
+      ? `Mese di ${formatCatMonthLabel(resocontoSelectedMonth)}`
+      : 'Resoconto Annuale';
+    subtitleEl.textContent = `${periodDesc} • Giornate di catechismo abilitate fino ad oggi`;
+  }
+
+  const btnAnnuale = document.getElementById('btnResocontoAnnuale');
+  const btnMensile = document.getElementById('btnResocontoMensile');
+  const monthWrapper = document.getElementById('resocontoMonthWrapper');
+  if (btnAnnuale) btnAnnuale.classList.toggle('active', resocontoPeriodMode === 'annuale');
+  if (btnMensile) btnMensile.classList.toggle('active', resocontoPeriodMode === 'mensile');
+  if (monthWrapper) monthWrapper.style.display = resocontoPeriodMode === 'mensile' ? 'flex' : 'none';
+
+  const q = resocontoSearchQuery.toLowerCase().trim();
+  const filteredRows = q
+    ? data.rows.filter((r) => `${r.person.nome} ${r.person.cognome}`.toLowerCase().includes(q))
+    : data.rows;
+
+  let totPresenze = 0;
+  let totAssenze = 0;
+  filteredRows.forEach((r) => {
+    totPresenze += r.presenti;
+    totAssenze += r.assenti;
+  });
+
+  const elIscritti = document.getElementById('resocontoStatIscritti');
+  const elGiornate = document.getElementById('resocontoStatGiornate');
+  const elPresTot = document.getElementById('resocontoStatPresenzeTot');
+  const elAssTot = document.getElementById('resocontoStatAssenzeTot');
+  if (elIscritti) elIscritti.textContent = filteredRows.length;
+  if (elGiornate) elGiornate.textContent = data.dates.length;
+  if (elPresTot) elPresTot.textContent = totPresenze;
+  if (elAssTot) elAssTot.textContent = totAssenze;
+
+  const tbody = document.getElementById('resocontoTableBody');
+  const tableEl = document.getElementById('resocontoTable');
+  const emptyEl = document.getElementById('resocontoEmptyState');
+  const emptyTextEl = document.getElementById('resocontoEmptyText');
+  if (!tbody) return;
+
+  tbody.innerHTML = '';
+
+  if (data.dates.length === 0 || filteredRows.length === 0) {
+    if (tableEl) tableEl.style.display = 'none';
+    if (emptyEl) emptyEl.style.display = 'block';
+    if (emptyTextEl) {
+      emptyTextEl.textContent = data.dates.length === 0
+        ? 'Nessuna giornata di catechismo abilitata in questo periodo.'
+        : 'Nessun alunno trovato con i filtri selezionati.';
+    }
+    return;
+  }
+
+  if (tableEl) tableEl.style.display = 'table';
+  if (emptyEl) emptyEl.style.display = 'none';
+
+  filteredRows.forEach((r, idx) => {
+    const tr = document.createElement('tr');
+    const percColor = r.perc >= 75 ? '#15803d' : r.perc >= 50 ? '#b45309' : '#dc2626';
+    const percBg = r.perc >= 75 ? '#dcfce7' : r.perc >= 50 ? '#fef3c7' : '#fee2e2';
+
+    const badgesHtml = r.details
+      .map(
+        (d) => `
+          <span class="resoconto-date-pill ${d.present ? 'present' : 'absent'}" title="${formatItalianDate(d.date)}: ${d.present ? 'Presente' : 'Assente'}">
+            ${formatCatShortDate(d.date)} ${d.present ? 'P' : 'A'}
+          </span>
+        `
+      )
+      .join('');
+
+    const classBadge = resocontoClassFilter === 'tutti'
+      ? ` <span style="font-size: 0.72rem; color: #64748b; font-weight: 600;">(${escapeHtml(ANNO_LABELS[r.person.anno] || r.person.anno)})</span>`
+      : '';
+
+    tr.innerHTML = `
+      <td style="font-weight: 700; color: #64748b;">${idx + 1}</td>
+      <td>
+        <div style="font-weight: 700; color: #0f172a;">
+          ${escapeHtml(r.person.cognome)} ${escapeHtml(r.person.nome)}${classBadge}
+        </div>
+      </td>
+      <td style="text-align: center; font-weight: 800; color: #15803d;">${r.presenti}</td>
+      <td style="text-align: center; font-weight: 800; color: #dc2626;">${r.assenti}</td>
+      <td style="text-align: center;">
+        <span class="resoconto-perc-badge" style="background: ${percBg}; color: ${percColor};">
+          ${r.perc}%
+        </span>
+      </td>
+      <td><div class="resoconto-date-badges">${badgesHtml}</div></td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function openCatResocontoModal(defaultClassId) {
+  const modal = document.getElementById('resocontoModal');
+  if (!modal) return;
+  resocontoClassFilter = defaultClassId || 'tutti';
+  populateCatResocontoClassSelect();
+  populateCatResocontoMonthSelect();
+  renderCatResocontoModal();
+  modal.classList.add('open');
+  if (typeof triggerAutoSyncNow === 'function') {
+    triggerAutoSyncNow(null, { fullSync: true });
+  }
+}
+
+function closeCatResocontoModal() {
+  const modal = document.getElementById('resocontoModal');
+  if (modal) modal.classList.remove('open');
+}
+
+function exportCatResocontoCSV() {
+  const data = computeCatechismoResocontoData();
+  const classSlug = resocontoClassFilter;
+  const periodSlug = resocontoPeriodMode === 'mensile' && resocontoSelectedMonth
+    ? `mensile_${resocontoSelectedMonth}`
+    : 'annuale';
+
+  const dateHeaders = data.dates.map((d) => formatCatShortDate(d));
+  let csv = '\uFEFF';
+  csv += `Cognome;Nome;Classe;Presenze;Assenze;Totale Incontri;Percentuale;${dateHeaders.join(';')}\n`;
+
+  data.rows.forEach((r) => {
+    const className = ANNO_LABELS[r.person.anno] || r.person.anno;
+    const dayMarks = r.details.map((d) => (d.present ? 'P' : 'A')).join(';');
+    csv += `"${(r.person.cognome || '').replace(/"/g, '""')}";"${(r.person.nome || '').replace(/"/g, '""')}";"${className}";${r.presenti};${r.assenti};${r.totalDates};${r.perc}%;${dayMarks}\n`;
+  });
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `resoconto_catechismo_${classSlug}_${periodSlug}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+  showToast('Resoconto Catechismo CSV scaricato!');
+}
+
 // 11. INIZIALIZZAZIONE EVENTI
 document.addEventListener('DOMContentLoaded', async () => {
   if (typeof window.whenAuthReady === 'function') {
@@ -867,14 +1147,79 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
+  // Eventi Resoconto Catechismo
+  const btnResHome = document.getElementById('btnCatVediResocontoHome');
+  const btnResClass = document.getElementById('btnCatVediResocontoClass');
+  const resModal = document.getElementById('resocontoModal');
+  const btnCloseRes = document.getElementById('closeResocontoModal');
+  const btnResAnnuale = document.getElementById('btnResocontoAnnuale');
+  const btnResMensile = document.getElementById('btnResocontoMensile');
+  const resClassSelect = document.getElementById('resocontoClassSelect');
+  const resMonthSelect = document.getElementById('resocontoMonthSelect');
+  const resSearchInput = document.getElementById('resocontoSearchInput');
+  const btnResExport = document.getElementById('btnResocontoExportCSV');
+
+  if (btnResHome) {
+    btnResHome.addEventListener('click', () => openCatResocontoModal('tutti'));
+  }
+  if (btnResClass) {
+    btnResClass.addEventListener('click', () => {
+      openCatResocontoModal(currentSection !== 'home' ? currentSection : 'tutti');
+    });
+  }
+  if (btnCloseRes) btnCloseRes.addEventListener('click', closeCatResocontoModal);
+  if (resModal) {
+    resModal.addEventListener('click', (e) => {
+      if (e.target === resModal) closeCatResocontoModal();
+    });
+  }
+  if (btnResAnnuale) {
+    btnResAnnuale.addEventListener('click', () => {
+      resocontoPeriodMode = 'annuale';
+      renderCatResocontoModal();
+    });
+  }
+  if (btnResMensile) {
+    btnResMensile.addEventListener('click', () => {
+      resocontoPeriodMode = 'mensile';
+      populateCatResocontoMonthSelect();
+      renderCatResocontoModal();
+    });
+  }
+  if (resClassSelect) {
+    resClassSelect.addEventListener('change', (e) => {
+      resocontoClassFilter = e.target.value || 'tutti';
+      renderCatResocontoModal();
+    });
+  }
+  if (resMonthSelect) {
+    resMonthSelect.addEventListener('change', (e) => {
+      resocontoSelectedMonth = e.target.value;
+      renderCatResocontoModal();
+    });
+  }
+  if (resSearchInput) {
+    resSearchInput.addEventListener('input', (e) => {
+      resocontoSearchQuery = e.target.value;
+      renderCatResocontoModal();
+    });
+  }
+  if (btnResExport) {
+    btnResExport.addEventListener('click', exportCatResocontoCSV);
+  }
+
   renderCatechista();
 });
 
 // Callback quando cambia la data o i dati dal modale
 window.onDateUpdated = function () {
   renderCatechista();
+  const modal = document.getElementById('resocontoModal');
+  if (modal && modal.classList.contains('open')) renderCatResocontoModal();
 };
 
 window.onDataUpdated = function () {
   renderCatechista();
+  const modal = document.getElementById('resocontoModal');
+  if (modal && modal.classList.contains('open')) renderCatResocontoModal();
 };
