@@ -199,6 +199,9 @@ function initHeaderDateControls() {
         if (typeof window.onDateUpdated === 'function') {
           window.onDateUpdated(newDate);
         }
+        if (typeof triggerAutoSyncNow === 'function') {
+          triggerAutoSyncNow(newDate);
+        }
       }
     });
   }
@@ -218,6 +221,9 @@ function initHeaderDateControls() {
       if (datePicker) datePicker.value = today;
       if (typeof window.onDateUpdated === 'function') {
         window.onDateUpdated(today);
+      }
+      if (typeof triggerAutoSyncNow === 'function') {
+        triggerAutoSyncNow(today);
       }
     });
   }
@@ -331,14 +337,20 @@ function openAdminGiornateModal() {
   });
 
   document.getElementById('btnSaveGiornateModal').addEventListener('click', () => {
+    const updates = {};
     if (!inDefaultOratorio) {
-      setExtraAllowedDate(currentDate, 'oratorio', document.getElementById('chkExtraOratorio').checked);
+      updates.oratorio = document.getElementById('chkExtraOratorio').checked;
     }
     if (!inDefaultAnimOnly) {
-      setExtraAllowedDate(currentDate, 'animatoriOnly', document.getElementById('chkExtraAnimOnly').checked);
+      updates.animatoriOnly = document.getElementById('chkExtraAnimOnly').checked;
     }
     if (!inDefaultCat) {
-      setExtraAllowedDate(currentDate, 'catechismo', document.getElementById('chkExtraCatechismo').checked);
+      updates.catechismo = document.getElementById('chkExtraCatechismo').checked;
+    }
+    if (typeof setExtraAllowedDatesForDate === 'function') {
+      setExtraAllowedDatesForDate(currentDate, updates);
+    } else {
+      Object.keys(updates).forEach((k) => setExtraAllowedDate(currentDate, k, updates[k]));
     }
     closeModal();
     showToast('Impostazioni giornata aggiornate!');
@@ -365,6 +377,9 @@ function shiftDate(deltaDays) {
 
   if (typeof window.onDateUpdated === 'function') {
     window.onDateUpdated(newDateStr);
+  }
+  if (typeof triggerAutoSyncNow === 'function') {
+    triggerAutoSyncNow(newDateStr);
   }
 }
 
@@ -944,11 +959,23 @@ document.addEventListener('DOMContentLoaded', async () => {
   initDatabaseSyncButton();
   initPersonModal();
 
-  // Verifica connessione al database Cloud e sincronizzazione
+  // Verifica connessione al database Cloud e sincronizzazione iniziale + automatica in tempo reale
   syncRemoteSupabase(getCurrentDate(), (connected) => {
     updateCloudStatus(connected);
     if (connected && typeof window.onDataUpdated === 'function') {
       window.onDataUpdated();
     }
   });
+
+  if (typeof initAutoSync === 'function') {
+    initAutoSync({
+      getDate: () => getCurrentDate(),
+      onStatusChange: (connected) => updateCloudStatus(connected),
+      onDataChanged: () => {
+        if (typeof window.onDataUpdated === 'function') {
+          window.onDataUpdated();
+        }
+      },
+    });
+  }
 });

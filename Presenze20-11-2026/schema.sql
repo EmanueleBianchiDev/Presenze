@@ -103,3 +103,20 @@ create policy "Presenze modificabili solo autenticati"
   to authenticated
   using (true)
   with check (true);
+
+-- 6. ABILITA SUPABASE REALTIME PER AGGIORNAMENTI ISTANTANEI TRA DISPOSITIVI
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'iscritti'
+  ) then
+    alter publication supabase_realtime add table public.iscritti;
+  end if;
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'presenze'
+  ) then
+    alter publication supabase_realtime add table public.presenze;
+  end if;
+end $$;
