@@ -454,6 +454,12 @@ function renderClassRegister(classObj, allKids, dayAttendance, currentDate) {
       `);
     }
 
+    const catPerm = typeof canCatechistaMarkAttendance === 'function'
+      ? canCatechistaMarkAttendance(currentDate)
+      : { allowed: true };
+    const lockCat = !catPerm.allowed;
+    const lockCatReason = catPerm.reason || 'Giornata non abilitata';
+
     tr.innerHTML = `
       <!-- N° Progressivo -->
       <td class="col-num" style="font-weight: 800; color: #64748b;">
@@ -477,11 +483,11 @@ function renderClassRegister(classObj, allKids, dayAttendance, currentDate) {
 
       <!-- Appello P / A -->
       <td class="col-appello">
-        <div class="pa-group">
+        <div class="pa-group" ${lockCat ? `style="opacity: 0.5;" title="${escapeHtml(lockCatReason)}"` : ''}>
           <button
             type="button"
             class="btn-pa btn-p ${isPresent ? 'active' : ''}"
-            title="Presente (P)"
+            title="${lockCat ? escapeHtml(lockCatReason) : 'Presente (P)'}"
             onclick="setStudentCatechismoPresence('${k.id}', true)"
           >
             P
@@ -489,7 +495,7 @@ function renderClassRegister(classObj, allKids, dayAttendance, currentDate) {
           <button
             type="button"
             class="btn-pa btn-a ${!isPresent ? 'active' : ''}"
-            title="Assente (A)"
+            title="${lockCat ? escapeHtml(lockCatReason) : 'Assente (A)'}"
             onclick="setStudentCatechismoPresence('${k.id}', false)"
           >
             A
@@ -643,7 +649,7 @@ window.setStudentCatechismoPresence = function (personId, isPresent) {
     const perm = canCatechistaMarkAttendance(currentDate);
     if (!perm.allowed) {
       showToast(perm.reason);
-      return;
+      return false;
     }
   }
   const dayAtt = getDayAttendance(currentDate);
@@ -663,11 +669,13 @@ window.setStudentCatechismoPresence = function (personId, isPresent) {
 
   savePersonAttendance(currentDate, personId, updatedRecord);
   renderCatechista();
+  return true;
 };
 
 window.markKidPresentFromHome = function (personId) {
-  setStudentCatechismoPresence(personId, true);
-  showToast('Alunno segnato presente a lezione!');
+  if (setStudentCatechismoPresence(personId, true)) {
+    showToast('Alunno segnato presente a lezione!');
+  }
 };
 
 // 8. TOGGLE ATTRIBUTI (Messa / Oratorio)
@@ -1148,7 +1156,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // Eventi Resoconto Catechismo
-  const btnResHome = document.getElementById('btnCatVediResocontoHome');
   const btnResClass = document.getElementById('btnCatVediResocontoClass');
   const resModal = document.getElementById('resocontoModal');
   const btnCloseRes = document.getElementById('closeResocontoModal');
@@ -1159,9 +1166,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   const resSearchInput = document.getElementById('resocontoSearchInput');
   const btnResExport = document.getElementById('btnResocontoExportCSV');
 
-  if (btnResHome) {
-    btnResHome.addEventListener('click', () => openCatResocontoModal('tutti'));
-  }
   if (btnResClass) {
     btnResClass.addEventListener('click', () => {
       openCatResocontoModal(currentSection !== 'home' ? currentSection : 'tutti');

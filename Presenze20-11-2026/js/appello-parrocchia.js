@@ -49,13 +49,13 @@ function renderOratorioDatePermissionBanner(currentDate) {
   }
 
   const isAnim = typeof isAnimatore === 'function' && isAnimatore();
-  if (!isAnim || typeof getOratorioDateMode !== 'function') {
+  if (!isAnim || typeof canAnimatoreMarkAttendance !== 'function') {
     banner.style.display = 'none';
     return;
   }
 
-  const mode = getOratorioDateMode(currentDate);
-  if (mode === 'all') {
+  const perm = canAnimatoreMarkAttendance(currentDate, null);
+  if (perm.allowed && perm.mode === 'all') {
     banner.style.display = 'none';
     return;
   }
@@ -69,7 +69,7 @@ function renderOratorioDatePermissionBanner(currentDate) {
   banner.style.fontSize = '0.88rem';
   banner.style.fontWeight = '700';
 
-  if (mode === 'animatori_only') {
+  if (perm.mode === 'animatori_only') {
     banner.style.background = '#fef3c7';
     banner.style.border = '1px solid #fcd34d';
     banner.style.color = '#92400e';
@@ -78,7 +78,7 @@ function renderOratorioDatePermissionBanner(currentDate) {
     banner.style.background = '#fee2e2';
     banner.style.border = '1px solid #fecaca';
     banner.style.color = '#991b1b';
-    banner.innerHTML = '<i class="fa-solid fa-lock"></i> <span>Giornata non abilitata per le presenze. Solo l\'Amministratore può abilitare questa data.</span>';
+    banner.innerHTML = `<i class="fa-solid fa-lock"></i> <span>${escapeHtml(perm.reason || 'Giornata non abilitata per le presenze. Solo l\'Amministratore può abilitare questa data.')}</span>`;
   }
 }
 

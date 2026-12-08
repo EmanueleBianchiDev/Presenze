@@ -501,6 +501,14 @@ function canAnimatoreMarkAttendance(dateStr, person) {
   if (typeof isAdmin === 'function' && isAdmin()) {
     return { allowed: true, mode: 'admin' };
   }
+  const todayStr = getTodayString();
+  if (dateStr && dateStr < todayStr) {
+    return {
+      allowed: false,
+      mode: 'past_locked',
+      reason: 'Solo l\'Amministratore può modificare le presenze nei giorni passati.',
+    };
+  }
   const mode = getOratorioDateMode(dateStr);
   if (mode === 'all') {
     return { allowed: true, mode: 'all' };
@@ -525,6 +533,14 @@ function canAnimatoreMarkAttendance(dateStr, person) {
 function canCatechistaMarkAttendance(dateStr) {
   if (typeof isAdmin === 'function' && isAdmin()) {
     return { allowed: true, mode: 'admin' };
+  }
+  const todayStr = getTodayString();
+  if (dateStr && dateStr < todayStr) {
+    return {
+      allowed: false,
+      mode: 'past_locked',
+      reason: 'Solo l\'Amministratore può modificare le presenze nei giorni passati.',
+    };
   }
   const extra = getExtraAllowedDates();
   if (CATECHISMO_ALLOWED_DATES.has(dateStr) || extra.catechismo.includes(dateStr)) {
